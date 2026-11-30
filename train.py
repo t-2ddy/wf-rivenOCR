@@ -6,6 +6,7 @@
     python train.py --config configs/crnn.yaml --overfit 50    # sanity check: memorise 50 lines
     python train.py --config configs/parseq.yaml               # pretrained PARSeq, fine-tuned
     python train.py --config configs/parseq.yaml --zero-shot   # pretrained PARSeq as released, val only
+    python train.py --config configs/crnn.yaml --real-lines 500  # data-size ablation: ~500 real lines
 
 Each stage in the config trains on its data (``synthetic``, ``real`` = data/lines train split, or
 ``mixed`` = batches split between the two by ``synthetic_ratio``, ``steps_per_epoch`` batches per
@@ -14,8 +15,13 @@ is one ``finetune`` stage built from its ``epochs`` / ``lr`` / ``warmup_steps``.
 (raw model output, no post-processing); each stage keeps its best weights and the next stage
 starts from them.
 
+``--real-lines N`` (data-size ablation) keeps whole real training cards, in an order shuffled by the
+seed, up to N lines (``subsample_by_card``: the subsets are nested), and repeats them so an epoch
+still holds as many lines as the full set: every size gets the same number of optimiser steps, only
+the variety of real lines changes. The run is named ``<name>_n<N>``.
+
 Writes runs/<name>/: config.json, metrics.jsonl (one row per epoch: stage, train loss,
-val loss, val CER, val line exact, lr, seconds), best.pt (best val CER over all stages),
+val loss, val CER, val line exact, lr, seconds, lines trained on), best.pt (best val CER over all stages),
 last.pt, and train.log.
 """
 
@@ -32,7 +38,7 @@ from torch import nn
 from torch.utils.data import ConcatDataset, DataLoader
 
 from rivenocr.charset import Charset
-from rivenocr.data import LineDataset, MixedBatches, collate, load_records
+from rivenocr.data import LineDataset, MixedBatches, collate, load_records, repeat_to, subsample_by_card
 from rivenocr.metrics import cer
 from rivenocr.models import build, input_size, n_params
 from rivenocr.utils import ROOT, load_config, run_dir, set_seed
@@ -88,6 +94,8 @@ def main() -> None:
                    help="sanity check: train and validate on the same N real training lines, no augmentation")
     p.add_argument("--zero-shot", action="store_true",
                    help="no training: score the released pretrained weights on val and save them as best.pt")
+    p.add_argument("--real-lines", type=int, metavar="N",
+                   help="data-size ablation: train on whole real cards up to N lines (seeded, nested subsets)")
     p.add_argument("--workers", type=int, default=6)
     args = p.parse_args()
 
@@ -112,14 +120,24 @@ def main() -> None:
         cfg["out"] = f"{cfg['out']}_overfit{args.overfit}"
         tcfg["stages"] = [{"name": "overfit", "data": "real", "epochs": 2000, "lr": tcfg.get("overfit_lr", 1e-3)}]
         tcfg["early_stop_patience"] = 10 ** 6
+    real_train = load_records(ROOT / cfg["data"]["real"], "train")
+    real_val = load_records(ROOT / cfg["data"]["real"], "val")
+    if args.real_lines:
+        assert not args.overfit, "--real-lines and --overfit don't mix"
+        full = len(real_train)
+        real_train = subsample_by_card(real_train, args.real_lines, cfg["seed"])
+        cfg["name"] = f"{cfg['name']}_n{args.real_lines}"
+        cfg["out"] = f"{cfg['out']}_n{args.real_lines}"
+        cfg["data"].update({"real_lines": args.real_lines, "real_lines_used": len(real_train),
+                            "real_cards_used": len({r["card_id"] for r in real_train}),
+                            "real_lines_full": full, "subsample_seed": cfg["seed"]})
+        real_train = repeat_to(real_train, full)
     set_seed(cfg["seed"])
     out = run_dir(cfg)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.backends.cudnn.benchmark = True
 
     charset = Charset.load(ROOT / cfg["data"]["charset"])
-    real_train = load_records(ROOT / cfg["data"]["real"], "train")
-    real_val = load_records(ROOT / cfg["data"]["real"], "val")
     if args.overfit:
         real_train = real_train[: args.overfit]
         real_val = real_train
@@ -137,6 +155,9 @@ def main() -> None:
         log.flush()
 
     say(f"run {cfg['name']} -> {out}  ({n_params(model) / 1e6:.2f} M params, {device})")
+    if args.real_lines:
+        say(f"data-size ablation: {cfg['data']['real_lines_used']} real lines from {cfg['data']['real_cards_used']} "
+            f"cards (of {cfg['data']['real_lines_full']}), repeated to {len(real_train)} per pass")
     say(f"data: real train {len(real_train)} lines, val {len(real_val)}"
         + (f", synthetic {len(data['synthetic'])}" if "synthetic" in data else ""))
     lens = {k: max(len(r["text"]) for r in v) for k, v in [("real train", real_train), ("val", real_val)]
@@ -184,7 +205,7 @@ def main() -> None:
             v = evaluate(model, val_dl, device)
             row = {"stage": stage["name"], "epoch": epoch, "train_loss": loss_sum / n, "val_loss": v["loss"],
                    "val_cer": v["cer"], "val_line_exact": v["line_exact"], "lr": sched.get_last_lr()[0],
-                   "seconds": round(time.time() - t0, 1)}
+                   "seconds": round(time.time() - t0, 1), "train_lines": n}
             metrics_file.write(json.dumps(row) + "\n")
             metrics_file.flush()
             flag = ""

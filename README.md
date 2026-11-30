@@ -21,8 +21,11 @@ Schedule, stages and gates: [`PLAN.md`](PLAN.md).
 Every model's output goes through the same post-processor (stat-name matching and
 number fixes), which is switched on and off as an ablation.
 
-**Metrics:** character error rate (CER), exact match per stat, whole-card accuracy, and
-all three at 100 / 75 / 55 / 40% card brightness.
+**Metrics:** character error rate (CER), exact match per stat (rare stats apart), whole-card
+accuracy and ms per line; sensitivity to capture resolution (100 / 75 / 50%), a card still
+fading in (under capture noise) and pixel noise; accuracy against the number of real training
+lines. Every system's input and post-processing level is chosen on val; test and the
+regression screenshots are only scored.
 
 ## Setup
 
@@ -76,16 +79,33 @@ python eval.py --model runs/parseq/best.pt --split test --postprocess all
 python eval.py --baseline tesseract --split test --prep raw
 python eval.py --baseline windows --split test --prep lotus
 python eval.py --baseline tesseract --split regression --prep raw
-python -m pytest tests          # Lotus preprocessing port, CTC decoding, PARSeq port, post-processor
+python eval.py --model runs/crnn/best.pt --split test --scale 0.5   # sensitivity: 720p-sized crops
+python -m pytest tests          # Lotus preprocessing port, CTC decoding, PARSeq port, post-processor, Stage 5
 python visualize.py --runs runs/ --out figures/
 ```
+
+Every experiment in the report, as scripts (Git Bash on Windows; each eval scores all three
+post-processing levels):
+
+```bash
+bash scripts/baselines.sh val          # Tesseract / Windows OCR x every input (also: test, regression)
+bash scripts/models.sh                 # every trained model on val, test, regression (+ Lotus's copies)
+bash scripts/datasize.sh               # CRNN and PARSeq on 250 / 500 / 1,000 real lines (~45 min)
+bash scripts/seeds.sh                  # seeds 1 and 2: main models and the data-size runs (~2 h)
+bash scripts/sensitivity.sh test       # resolution, fade-in + noise, noise (levels chosen on val)
+python visualize.py                    # every table and figure in figures/
+```
+
+`visualize.py` picks each system's input and post-processing level on val, then writes the
+results tables (`table_*.md/.csv/.tex`), the sensitivity, data-size and training-curve plots, the
+card grid and the failure cases (causes in `report/failure_causes.yaml`).
 
 PARSeq is our port of the authors' model code (`rivenocr/parseq.py`, no pytorch-lightning
 needed); its released weights (91 MB) are downloaded to the torch hub cache on first use.
 
 Every run writes its config, seed, metrics per epoch and checkpoints to `runs/<name>/`.
-`visualize.py` builds the training curves, sensitivity plots, results tables and the
-failure-case grids used in the report.
+`runs/eval/<name>/metrics.json` records the eval command, the checkpoint (whose run folder holds
+the config and seed) and the degradation settings.
 
 ## Layout
 
@@ -95,12 +115,12 @@ configs/        training configs (one per model / experiment)
 data/           dataset (not in git), see data/README.md
 rivenocr/       shared library code: data loading, models, metrics, post-processing
 tools/          dataset tools: capture, drafts, label review, regression import, splits, synthetic rendering
-tests/          checks (Lotus preprocessing port)
-scripts/        setup checks
+tests/          checks (Lotus preprocessing port, CTC, PARSeq masks, post-processor, degradations, subsampling)
+scripts/        setup check and the experiment scripts (baselines, models, datasize, seeds, sensitivity)
 train.py        training entry point
 eval.py         evaluation entry point (models and baselines)
 visualize.py    figures and tables for the report
-report/         LaTeX report
+report/         LaTeX report; failure_causes.yaml (the failure cases and their causes)
 runs/           training outputs (not in git)
 figures/        generated figures (not in git)
 ```

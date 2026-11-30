@@ -1,0 +1,59 @@
+# Failure cases drawn by visualize.py (figures/failures_<split>.png), each with the cause we found by
+# looking at the line crop, every system's raw read (predictions.jsonl, raw_pred) and the post-processor
+# code. line_ids come from figures/failures_<split>.md. Chosen to cover each system's typical error,
+# not to flatter any of them.
+- split: test
+  label: "(a)"
+  line_id: 2026-11-20_001115_508_0
+  cause: >-
+    The line box clips the descenders of j and g, and a j without its tail is an i (the synthetic-only
+    CRNN also turns the clipped g into d). Every CRNN misreads it; the other systems don't. Line boxes
+    come from Tesseract's draft boxes, which hug the x-height.
+- split: test
+  label: "(b)"
+  line_id: 2026-11-19_234539_148_3
+  cause: >-
+    The unit 's' only occurs on Combo Duration (5 training cards). The synthetic-only CRNN, which sees
+    every stat name equally often, reads it; after fine-tuning on real lines the CRNN drops it. The
+    post-processor completes a missing '%' but not an 's', so the error survives.
+- split: test
+  label: "(c)"
+  line_id: 2026-11-19_230310_408_3
+  cause: >-
+    The decimal point is a dot a few pixels wide; the CRNN trained on 1,260 real lines alone drops it
+    (and the last digit of 'x1.48', 'x1.41' on another card). With synthetic pretraining it reads both.
+- split: test
+  label: "(d)"
+  line_id: 2026-11-19_234658_658_5
+  cause: >-
+    Tesseract reads the minus sign as '7' (raw read ', 739.5%'; 8 of the 51 negative test lines on this
+    copy, 1 on raw crops). The roll rules restore the sign but don't check value ranges, so '-739.5%'
+    passes; Lotus's roll-range check would reject it. Windows OCR skips the word 'Reload'.
+- split: test
+  label: "(e)"
+  line_id: 2026-11-19_231146_208_5
+  cause: >-
+    Windows OCR reads the small 'x' of a multiplier as a digit and '(' or '<' (6 of 16 multiplier lines in test). The post-processor,
+    written around Tesseract's errors, takes the stray digit for the value, rejects the line as not a
+    stat and leaves it unparsed.
+- split: test
+  label: "(f)"
+  line_id: 2026-11-19_235414_082_2
+  cause: >-
+    Windows OCR reads '%' as '0/0', the element icon as '*' and a stray '1' before the sign. A value glued
+    to a digit isn't taken for a stat value (that rule keeps 'Ax-52' in titles intact), so nothing is fixed.
+- split: test
+  label: "(g)"
+  line_id: 2026-11-19_235502_750_1
+  cause: >-
+    Windows OCR read this line right ('+12.9% *Cold') but the next one, 'x1.06 Damage to Infested', as
+    'to Infested'. The wrap fixer took that for the second half of a wrapped name, matched 'Cold to
+    Infested' to 'Damage to Infested' and rewrote this line: one OCR error spreads to a correct line.
+- split: regression
+  label: "(h)"
+  line_id: aleca-image-2026_10_09_04_00_20_1
+  cause: >-
+    PARSeq reads '(x2 for' as '(x2or'. The wrap fixer splits the joined name 'Fire Rate (x2 for Bows)'
+    by the word count of the misread first half (3), so 'for' moves to the second line. The card still
+    parses right (100% of regression cards) but line CER rises from 0.15% to 0.73% with rules; the same
+    on 6 regression screenshots.

@@ -7,13 +7,6 @@ import numpy as np
 import pytesseract
 
 
-def dim(rgb: np.ndarray, brightness: float) -> np.ndarray:
-    """Scale the image's intensity (robustness test: 1.0, 0.75, 0.55, 0.40)."""
-    if brightness == 1.0:
-        return rgb
-    return np.clip(rgb.astype(np.float32) * brightness, 0, 255).astype(np.uint8)
-
-
 def preprocess(rgb: np.ndarray, scale: int = 2) -> np.ndarray:
     """Dark text on white: brightest channel, upscaled, contrast-stretched, inverted.
 

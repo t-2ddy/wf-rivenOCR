@@ -34,6 +34,28 @@ def load_records(root: str | Path, split: str | None = None) -> list[dict]:
     return rows
 
 
+def subsample_by_card(records: list[dict], n_lines: int, seed: int) -> list[dict]:
+    """Whole cards, in an order shuffled by ``seed``, added while the total stays within ``n_lines``
+    (at least one card). Nested: a smaller ``n_lines`` with the same seed keeps a subset of the cards."""
+    cards: dict[str, list[dict]] = {}
+    for r in records:
+        cards.setdefault(r["card_id"], []).append(r)
+    ids = sorted(cards)
+    random.Random(seed).shuffle(ids)
+    out: list[dict] = []
+    for cid in ids:
+        if out and len(out) + len(cards[cid]) > n_lines:
+            break
+        out += cards[cid]
+    return out
+
+
+def repeat_to(records: list[dict], n: int) -> list[dict]:
+    """The records repeated (in order) to length ``n``: a subsampled set keeps the full set's epoch size."""
+    k = -(-n // max(len(records), 1))
+    return (records * k)[:n]
+
+
 class Augment:
     def __init__(self, cfg: dict | None, rng: random.Random):
         self.cfg = cfg or {}
