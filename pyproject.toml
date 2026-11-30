@@ -10,3 +10,6 @@ requires-python = ">=3.12"
 
 [tool.setuptools.packages.find]
 include = ["rivenocr*"]
+
+[tool.setuptools.package-data]
+rivenocr = ["charset.txt", "data/*.json"]

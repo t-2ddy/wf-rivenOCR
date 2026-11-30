@@ -50,8 +50,10 @@ Tesseract is a separate install: on Windows use the UB Mannheim build and make s
 The dataset is not in git. See [`data/README.md`](data/README.md) for the layout and how
 to get it. In short:
 
-1. Capture cards in game with the Lotus capture hotkey (saves crop + draft label).
-2. Review and fix labels: `python tools/review_labels.py data/raw`
+1. Capture cards in game: `python tools/capture_cards.py`, then open riven links in chat.
+   Quit Lotus/AlecaFrame/DebugView first (only one program can read the game's log).
+2. Draft and review labels: `python tools/draft_labels.py data/raw`, then
+   `python tools/review_labels.py data/raw`
 3. Build the split (by card, never by image) and the line crops:
    `python tools/make_splits.py --seed 0`
 4. Render synthetic lines: `python tools/render_synthetic.py --count 50000`

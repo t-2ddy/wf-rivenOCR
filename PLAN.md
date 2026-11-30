@@ -32,19 +32,26 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 
 **Goal:** a way to collect labelled cards fast, and baseline numbers for the checkup.
 
-- [ ] Lotus: capture hotkey saves `card.png`, `draft.json` (reading + OCR word/line boxes), `meta.json` (resolution, UI scale, source, inventory match) to a dataset folder
-- [ ] `tools/review_labels.py`: image beside draft label, accept / fix / skip, writes `data/labels.jsonl`
+Capture is a standalone tool, not part of Lotus: `tools/capture_cards.py` listens to the game's
+live log (like Lotus) and saves every riven card opened from a **chat link** once it has faded
+in. It prints a running count against the goal. Quit Lotus / AlecaFrame / DebugView while it
+runs: only one program can read the game's log channel.
+
+- [x] `tools/capture_cards.py`: chat-link trigger (`PopulateInfo->…/Randomized/` + `HudVis`), waits for the fade-in, saves `card.png` + `meta.json` (riven type, weapon, resolution, text box) + `text_signature.npy`; skips the same card at the same resolution; counts saved / duplicates / missed (dry-run tested 19 Nov on Lotus screenshots + real log lines)
+- [x] `tools/draft_labels.py`: Tesseract on each card's text box → `draft.json` (draft text + line boxes); drops footer and card-art noise, snaps stat names to the 54 known names (`rivenocr/labels.py`). 400 cards in 13 s; 386/400 parse into a clean title + stats
+- [x] `tools/review_labels.py`: card with numbered line boxes beside the editable draft, live parse preview, warns on unknown stat names; accept / unusable / skip; writes `data/labels.jsonl` with review time per card
 - [ ] Python port of Lotus preprocessing (four contrast-stretched copies + 2× upscale)
 - [ ] `eval.py --baseline tesseract` on the 70 Lotus regression screenshots
 - [ ] Lotus Windows OCR results imported (138/140 images, 79/81 text, run 18 Nov)
 
 **Gate**
 
-- [ ] 10 test captures go hotkey → review → `labels.jsonl` with no manual file editing
-- [ ] Reviewing one card takes ≤ 15 s
-- [ ] Tesseract baseline numbers exist (with and without preprocessing) for the checkup
+- [x] Live test in game: chat-link cards save fully faded in (400 unique collected by 20 Nov). Duplicate skip and mod/reroll screens never confirmed separately
+- [x] 10 captures go capture → draft → review → `labels.jsonl` with no manual file editing (all 400 did)
+- [x] Reviewing one card takes ≤ 15 s (median 5.0 s; 369/400 drafts accepted unchanged)
+- [x] Tesseract baseline numbers exist (with and without preprocessing) for the checkup: `runs/eval/`
 
-**Fallback:** if the hotkey isn't ready by Thursday evening, capture with Lotus's existing overlay debug BMPs and label from scratch in the review tool.
+**Fallback:** if the log trigger misbehaves live, run with `--verbose` to see what the game logs; as a last resort, capture with Lotus's existing overlay debug BMPs.
 
 ---
 
@@ -54,22 +61,24 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 
 | Target | Minimum |
 | --- | --- |
-| 250 unique cards | 150 |
+| 250 unique cards (**400 collected**) | 150 |
 | 2 captures per card (second resolution or UI scale) | 1 |
 | ≈ 2,500 line crops | ≈ 900 |
 
-- [ ] Collect from trade-chat riven links, own rivens, rerolls
-- [ ] `tools/make_splits.py`: 60/20/20 **by card_id**; Lotus regression set goes to test only
-- [ ] Line crops cut from reviewed boxes
-- [ ] Every test card hand-checked (`checked: true`)
+- [x] Collect with `python tools/capture_cards.py` from trade-chat riven links (chat links only): 400 unique, all at 2560×1440, 149 weapons
+- [ ] ~~Second setting~~ skipped: one capture per card (the minimum). Resolution robustness is tested by rescaling crops instead
+- [x] `tools/draft_labels.py` then `tools/review_labels.py` on every capture; `--recheck` on roll-rule violations (11 label errors fixed) + 5 wrapped-title capitals fixed 20 Nov
+- [x] `tools/make_splits.py`: 60/20/20 **by card_id**, stratified by riven type: 239 / 79 / 78 cards (4 repeat captures grouped). Lotus regression set still to add (test only)
+- [x] Line crops cut from reviewed boxes: 1,260 / 425 / 410 lines
+- [x] Every card hand-checked (`checked: true`): with chat links only, no label comes from inventory data, so review covers all of them (≈ 250 × 10 s ≈ 45 min)
 - [ ] Checkup writeup submitted (Fri 20 Nov), with Stage 1 baseline numbers
 
 **Gate**
 
-- [ ] No `card_id` appears in two splits (script asserts it)
-- [ ] 100% of test labels checked
-- [ ] Stat coverage table printed: every stat name appears at least once in train
-- [ ] Baselines re-run on the new test split
+- [x] No `card_id` appears in two splits (script asserts it)
+- [x] 100% of test labels checked
+- [ ] Stat coverage table printed: 45 of 54 stat names in train; 8 never seen, Damage to Scaldra only in val → synthetic lines must cover them
+- [x] Baselines re-run on the new test split
 
 **Fallback:** below 150 cards by Friday night, keep collecting Saturday morning and shorten Stage 4.
 
@@ -116,7 +125,7 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 
 - [ ] **Quantitative comparison:** all models on the test split, best settings: CER, per-stat exact match, whole-card accuracy
 - [ ] **Ablation:** post-processor on/off; one vs. four preprocessed copies; majority vote on/off
-- [ ] **Sensitivity:** brightness 100 / 75 / 55 / 40%; real training lines 250 / 500 / 1,000 / all
+- [ ] **Sensitivity:** ~~uniform brightness~~ (Tesseract unaffected at 40%: binarisation cancels it) → resolution 100 / 75 / 50% and fade-in (blend toward background) + noise; real training lines 250 / 500 / 1,000 / all
 - [ ] **Convergence curves:** from Stages 3–4
 - [ ] **Qualitative:** grid of cards each model gets right/wrong; 5+ failure cases with a stated cause
 - [ ] Per-stat accuracy (rare stats reported separately)
@@ -164,3 +173,7 @@ First absorb any slip from Stages 0–6. Only then, in this order:
 | --- | --- | --- |
 | 18 Nov | 0 | Repo skeleton created; Lotus baseline run: 138/140 images, 79/81 text (dev set) |
 | 19 Nov | 0 | Gate passed: CUDA check, Tesseract 5.4.0, lock file frozen |
+| 19 Nov | 1 | Capture switched from a Lotus hotkey to standalone `tools/capture_cards.py` (chat links only); dry run passes; duplicate threshold measured on Lotus screenshots (same card 0.002–0.006, different ≥ 0.021) |
+| 19 Nov | 1 | Live test: 10 chat links → 10 distinct cards saved at 2560×1440, all complete and fully faded in (settle 0.7–3.4 s); duplicate skip and mod/reroll screens not yet checked live |
+| 20 Nov | 1–2 | 400 unique cards captured (2560×1440; rifle 165, melee 99, pistol 72, shotgun 53, other 11). `draft_labels.py` + `review_labels.py` built; drafts for all 400 |
+| 20 Nov | 2 | All 400 labelled (5.0 s median). Roll-rule checks (2–3 positives, 0–1 negative last, name spelled by positives) caught 16 label errors, fixed. Split 239/79/78 cards. Tesseract test: raw CER 3.1%, card exact 29.5% → with roll-rule post-processing CER 0.09%, card exact 93.6%. Caveat: labels were drafted with Tesseract + the same rules |

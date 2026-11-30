@@ -13,3 +13,4 @@ pandas>=2.2
 rapidfuzz>=3.9        # edit distance for stat-name matching
 pytesseract>=0.3.13   # Tesseract baseline (needs the tesseract binary on PATH)
 timm>=1.0             # PARSeq's ViT encoder
+mss>=10.0             # fast screen grabs (tools/capture_cards.py)
