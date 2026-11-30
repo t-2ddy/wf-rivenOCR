@@ -1,0 +1,25 @@
+{
+ "source": "Lotus src-tauri/src/overlay/screen.rs ocr_variants, run 2026-11-30 on 2026-11-19_224801_186",
+ "variants": {
+  "0": {
+   "width": 768,
+   "height": 692,
+   "sha256": "efc62158823cc57d120346af1c1c410ab97086e7c32cc0ca1d782236cc31a9db"
+  },
+  "1": {
+   "width": 768,
+   "height": 692,
+   "sha256": "d01f33b78dc0f90dad69f5ce67fab3edf2360f06f9efc73a2c94f57505d8e535"
+  },
+  "2": {
+   "width": 768,
+   "height": 692,
+   "sha256": "33fde67fc19c7c10ff273f71a4d9a0011c8af7ef538264780b836493b7624280"
+  },
+  "3": {
+   "width": 768,
+   "height": 692,
+   "sha256": "82d6f017b9d4ccc2853b284571fb6cec115f395431bc9bc0a53fe783254006b2"
+  }
+ }
+}

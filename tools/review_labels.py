@@ -32,7 +32,7 @@ from tkinter import font as tkfont
 from PIL import Image, ImageTk
 
 from rivenocr.labels import (card_problems, expected_names, fix_faction, is_curse, name_fits, parse_card,
-                             roll_pattern, stat_names, weapon_name)
+                             roll_pattern, same_card, stat_names, weapon_name)
 
 ZOOM = 1.5
 BG, FG, DIM, BAD, OK, BOX, HI = "#16161d", "#e4e2f0", "#8a87a0", "#ff6b6b", "#7ee0a1", "#6c63ff", "#ffd166"
@@ -327,12 +327,18 @@ class Review:
         if missing:
             out.append(f"line {', '.join(missing)} has no box yet: cursor on it, drag one on the card")
         out += card_problems(card)
+        truth = self.meta.get("truth")
+        if truth and not same_card(card, parse_card(truth)):
+            out.append("differs from Lotus's truth (shown above)")
         return out
 
     def refresh(self) -> None:
         lines = self.lines()
         card = parse_card(lines)
-        rows = [f"title   {card['title']}"]
+        rows = []
+        if self.meta.get("truth"):
+            rows += ["Lotus's truth (hand-checked):", *(f"  {t}" for t in self.meta["truth"]), ""]
+        rows.append(f"title   {card['title']}")
         for s in card["stats"]:
             mark = "" if s["name"] in self.names else "   ← not a known stat"
             unit = s["unit"]
@@ -374,6 +380,7 @@ class Review:
             "lines": kept,
             "game_size": self.meta.get("game_size"),
             "label_source": "review",
+            "source": self.meta.get("source", "chat-link"),
             "checked": True,
             "status": status,
             "draft_lines_changed": changed,

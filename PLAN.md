@@ -40,9 +40,9 @@ runs: only one program can read the game's log channel.
 - [x] `tools/capture_cards.py`: chat-link trigger (`PopulateInfo->…/Randomized/` + `HudVis`), waits for the fade-in, saves `card.png` + `meta.json` (riven type, weapon, resolution, text box) + `text_signature.npy`; skips the same card at the same resolution; counts saved / duplicates / missed (dry-run tested 19 Nov on Lotus screenshots + real log lines)
 - [x] `tools/draft_labels.py`: Tesseract on each card's text box → `draft.json` (draft text + line boxes); drops footer and card-art noise, snaps stat names to the 54 known names (`rivenocr/labels.py`). 400 cards in 13 s; 386/400 parse into a clean title + stats
 - [x] `tools/review_labels.py`: card with numbered line boxes beside the editable draft, live parse preview, warns on unknown stat names; accept / unusable / skip; writes `data/labels.jsonl` with review time per card
-- [ ] Python port of Lotus preprocessing (four contrast-stretched copies + 2× upscale)
-- [ ] `eval.py --baseline tesseract` on the 70 Lotus regression screenshots
-- [ ] Lotus Windows OCR results imported (138/140 images, 79/81 text, run 18 Nov)
+- [x] Python port of Lotus preprocessing (four contrast-stretched copies + 2× upscale): `rivenocr/preprocess.py`, pixel-identical to Lotus (`tests/test_preprocess.py`); `eval.py --prep lotus` (vote) / `lotus0`–`lotus3` (one copy)
+- [ ] `eval.py` on the 70 Lotus regression screenshots: imported (`tools/import_regression.py`, 44 distinct cards, 67/70 drafts already match Lotus's truth); **needs review** before the `regression` split exists. Provisional numbers in `runs/eval_provisional/` (biased: only the 67 easy drafts)
+- [x] Windows OCR: as a line-level baseline in `eval.py --baseline windows` (Python winrt), and Lotus's full pipeline on the course cards: 399/400 (test 77/78), `runs/eval/windows-ocr_lotus-pipeline/`. Lotus regression run 18 Nov: 138/140 images, 79/81 text
 
 **Gate**
 
@@ -77,7 +77,7 @@ runs: only one program can read the game's log channel.
 
 - [x] No `card_id` appears in two splits (script asserts it)
 - [x] 100% of test labels checked
-- [ ] Stat coverage table printed: 45 of 54 stat names in train; 8 never seen, Damage to Scaldra only in val → synthetic lines must cover them
+- [x] Stat coverage table: `runs/dataset/stat_coverage.csv` (written by `make_splits.py`). 45 of 54 stat names in train; 8 never seen (Damage to Orokin, Damage to Techrot, Parry Angle, Heavy Attack Wind Up Speed, Magazine Reloaded/s when Holstered, Magnetic, Melee Damage on Heavy Attack, Radiation), Damage to Scaldra only in val → synthetic lines must cover them
 - [x] Baselines re-run on the new test split
 
 **Fallback:** below 150 cards by Friday night, keep collecting Saturday morning and shorten Stage 4.
@@ -177,3 +177,4 @@ First absorb any slip from Stages 0–6. Only then, in this order:
 | 19 Nov | 1 | Live test: 10 chat links → 10 distinct cards saved at 2560×1440, all complete and fully faded in (settle 0.7–3.4 s); duplicate skip and mod/reroll screens not yet checked live |
 | 20 Nov | 1–2 | 400 unique cards captured (2560×1440; rifle 165, melee 99, pistol 72, shotgun 53, other 11). `draft_labels.py` + `review_labels.py` built; drafts for all 400 |
 | 20 Nov | 2 | All 400 labelled (5.0 s median). Roll-rule checks (2–3 positives, 0–1 negative last, name spelled by positives) caught 16 label errors, fixed. Split 239/79/78 cards. Tesseract test: raw CER 3.1%, card exact 29.5% → with roll-rule post-processing CER 0.09%, card exact 93.6%. Caveat: labels were drafted with Tesseract + the same rules |
+| 30 Nov | 1–2 | Loose ends. Lotus preprocessing ported (pixel-identical). Baseline grid on test (`scripts/baselines.sh test`): best Tesseract = raw crop + rules (CER 0.09%, stat 98.6%, card 93.6%); Lotus's 4 copies + vote don't help Tesseract (card 83.3%; vote ≈ copy 0). Windows OCR line-level: best card 64.1% (simple + rules); its errors (icons read as letters, `%` → `0/0`, split numbers) aren't handled by our post-processor, which was written around Tesseract's errors. Lotus's full Windows OCR pipeline: test 77/78 cards (scored by Lotus: roll-range fixes, unread numbers pass). Regression screenshots imported, awaiting review |

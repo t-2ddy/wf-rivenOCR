@@ -13,8 +13,8 @@ Schedule, stages and gates: [`PLAN.md`](PLAN.md).
 
 | Model | Kind | Notes |
 | --- | --- | --- |
-| Tesseract 5 | Classical baseline | With and without our preprocessing |
-| Windows OCR + Lotus pipeline | Classical baseline | Results imported from Lotus's regression tests (Windows only) |
+| Tesseract 5 | Classical baseline | Raw crop, our preprocessing, or Lotus's four copies + vote |
+| Windows OCR | Classical baseline | What Lotus uses; same inputs as Tesseract (Windows only) |
 | CRNN (CNN + BiLSTM + CTC) | Deep, from scratch | Pretrained on synthetic lines, fine-tuned on real ones |
 | PARSeq | Deep, pretrained | Fine-tuned on real + synthetic lines |
 
@@ -54,9 +54,12 @@ to get it. In short:
    Quit Lotus/AlecaFrame/DebugView first (only one program can read the game's log).
 2. Draft and review labels: `python tools/draft_labels.py data/raw`, then
    `python tools/review_labels.py data/raw`
-3. Build the split (by card, never by image) and the line crops:
+3. Optional second test set, Lotus's regression screenshots:
+   `python tools/import_regression.py`, then
+   `python tools/review_labels.py data/regression --labels data/regression_labels.jsonl`
+4. Build the split (by card, never by image), the line crops and the stat coverage table:
    `python tools/make_splits.py --seed 0`
-4. Render synthetic lines: `python tools/render_synthetic.py --count 50000`
+5. Render synthetic lines: `python tools/render_synthetic.py --count 50000`
 
 ## Reproducing the results
 
@@ -65,7 +68,10 @@ python train.py --config configs/crnn.yaml
 python train.py --config configs/parseq.yaml
 python eval.py --model runs/crnn/best.pt --split test
 python eval.py --model runs/parseq/best.pt --split test
-python eval.py --baseline tesseract --split test
+python eval.py --baseline tesseract --split test --prep raw
+python eval.py --baseline windows --split test --prep lotus
+python eval.py --baseline tesseract --split regression --prep raw
+python -m pytest tests          # the Lotus preprocessing port matches Lotus pixel for pixel
 python visualize.py --runs runs/ --out figures/
 ```
 
@@ -79,7 +85,8 @@ failure-case grids used in the report.
 configs/        training configs (one per model / experiment)
 data/           dataset (not in git), see data/README.md
 rivenocr/       shared library code: data loading, models, metrics, post-processing
-tools/          dataset tools: label review, splits, synthetic rendering
+tools/          dataset tools: capture, drafts, label review, regression import, splits, synthetic rendering
+tests/          checks (Lotus preprocessing port)
 scripts/        setup checks
 train.py        training entry point
 eval.py         evaluation entry point (models and baselines)

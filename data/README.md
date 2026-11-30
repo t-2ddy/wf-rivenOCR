@@ -12,13 +12,15 @@ data/
       text_signature.npy  where the lilac text is (spots duplicates)
       draft.json        Tesseract draft text + line boxes (tools/draft_labels.py)
   labels.jsonl          reviewed labels, one card per line (see below)
-  splits.json           card_id -> train / val / test (split by card, never by image)
+  regression/           Lotus's 70 regression screenshots (tools/import_regression.py), same
+    <id>/               layout as raw/; meta.json also holds Lotus's hand-checked "truth" lines
+  regression_labels.jsonl   reviewed labels for regression/ (test only)
+  splits.json           card_id -> train / val / test / regression (by card, never by image)
   lines/                text-line crops cut from the cards
-    train/ val/ test/
-    lines.jsonl         line_id, card_id, split, path, text
+    train/ val/ test/ regression/
+    lines.jsonl         line_id, card_id, split, path, text, kind, box, card, text_box
   synthetic/            rendered training lines
     lines.jsonl
-  lotus-regression/     the 70 screenshots + cards.json from Lotus (test only)
 ```
 
 ## Label format (`labels.jsonl`)
@@ -48,4 +50,6 @@ One row per capture, written by `tools/review_labels.py`:
 ## Sources
 
 - Riven links in in-game trade chat, captured with `python tools/capture_cards.py`
-- A second capture of each card at another resolution or UI scale
+- Lotus's regression set: 70 AlecaFrame screenshots of chat-link cards (44 distinct cards,
+  October 2026, 2560x1440), stats checked by hand in Lotus. Test only, and a dev set for Lotus
+  itself (its pipeline was tuned on them). None of them is also a course card.

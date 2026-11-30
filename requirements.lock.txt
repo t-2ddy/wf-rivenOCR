@@ -15,6 +15,7 @@ httpcore2==2.16.2
 httpx2==2.16.2
 huggingface_hub==2.4.0
 idna==3.20
+iniconfig==2.3.1
 Jinja2==3.1.6
 kiwisolver==1.5.1
 MarkupSafe==3.0.3
@@ -27,8 +28,10 @@ opencv-python==5.1.0.95
 packaging==26.3
 pandas==3.1.1
 pillow==13.0.0
+pluggy==1.7.0
 pyparsing==3.3.3
 pytesseract==0.3.13
+pytest==9.2.0
 python-dateutil==4.0.0
 PyYAML==6.0.3
 RapidFuzz==3.14.6
@@ -42,3 +45,10 @@ tqdm==4.70.1
 truststore==0.10.5
 typing_extensions==4.16.0
 tzdata==2026.6
+winrt-runtime==4.2.1 ; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Foundation==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Globalization==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Media.Ocr==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Storage.Streams==4!10.0.28000.2957 ; sys_platform == "win32"

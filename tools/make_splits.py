@@ -5,11 +5,16 @@
 Captures showing the same riven (same title and stats) are grouped under one card_id, so a
 card never lands in two splits. The split is stratified by riven type (rifle, melee, ...).
 
+Lotus's regression screenshots (tools/import_regression.py), once reviewed, go into a fourth,
+test-only split "regression"; the script checks none of them is also a course card.
+
 Writes
     data/splits.json        seed, ratios, card_id -> split, capture_id -> card_id
     data/lines/<split>/     one PNG per text line, cut from card.png with a small margin
-    data/lines/lines.jsonl  line_id, card_id, capture_id, split, path, text, kind, box
-and prints the stat-name coverage per split.
+    data/lines/lines.jsonl  line_id, card_id, capture_id, split, path, text, kind, box,
+                            card (its card.png) and text_box (for Lotus's preprocessing)
+    runs/dataset/stat_coverage.csv   cards per stat name per split, all 54 names
+and prints the split sizes and the stat-name coverage.
 """
 
 from __future__ import annotations
@@ -24,10 +29,11 @@ from pathlib import Path
 
 from PIL import Image
 
-from rivenocr.labels import split_value, stat_names
+from rivenocr.labels import split_value, stat_names, stat_unit
 
 PAD_X, PAD_Y = 4, 3  # margin around each line box, card pixels
 SPLITS = ("train", "val", "test")
+REGRESSION = "regression"
 
 
 def card_key(row: dict) -> str:
@@ -63,6 +69,9 @@ def main() -> int:
     ap.add_argument("--labels", type=Path, default=Path("data/labels.jsonl"))
     ap.add_argument("--raw", type=Path, default=Path("data/raw"))
     ap.add_argument("--out", type=Path, default=Path("data"))
+    ap.add_argument("--regression-labels", type=Path, default=Path("data/regression_labels.jsonl"))
+    ap.add_argument("--regression-raw", type=Path, default=Path("data/regression"))
+    ap.add_argument("--coverage", type=Path, default=Path("runs/dataset/stat_coverage.csv"))
     args = ap.parse_args()
     ratios = [float(r) for r in args.ratios.split(",")]
     assert len(ratios) == 3 and abs(sum(ratios) - 1) < 1e-6, "--ratios needs three numbers summing to 1"
@@ -82,6 +91,26 @@ def main() -> int:
         for m in members:
             capture_to_card[m["capture_id"]] = cid
     split_of = assign(cards, ratios, args.seed)
+    raw_of = {r["capture_id"]: args.raw for r in rows}
+
+    # Lotus's regression cards: test only, grouped the same way, never also a course card
+    reg_rows = []
+    if args.regression_labels.exists():
+        reg_rows = [json.loads(l) for l in args.regression_labels.read_text(encoding="utf-8").splitlines() if l.strip()]
+        reg_rows = [r for r in reg_rows if r["status"] == "ok" and r.get("checked")]
+        course_keys = set(groups)
+        reg_groups: dict[str, list[dict]] = collections.defaultdict(list)
+        for r in sorted(reg_rows, key=lambda r: r["capture_id"]):
+            assert card_key(r) not in course_keys, f"{r['capture_id']} is also a course card"
+            reg_groups[card_key(r)].append(r)
+        for members in reg_groups.values():
+            cid = members[0]["capture_id"]
+            split_of[cid] = REGRESSION
+            for m in members:
+                capture_to_card[m["capture_id"]] = cid
+                raw_of[m["capture_id"]] = args.regression_raw
+        rows = rows + reg_rows
+    splits = SPLITS + ((REGRESSION,) if reg_rows else ())
 
     # the gate: no card in two splits (true by construction, checked anyway)
     seen: dict[str, str] = {}
@@ -96,13 +125,15 @@ def main() -> int:
     lines_dir = args.out / "lines"
     if lines_dir.exists():
         shutil.rmtree(lines_dir)
-    for s in SPLITS:
+    for s in splits:
         (lines_dir / s).mkdir(parents=True)
     records = []
     for r in rows:
         cid = capture_to_card[r["capture_id"]]
         split = split_of[cid]
-        card = Image.open(args.raw / r["capture_id"] / "card.png").convert("RGB")
+        card_path = raw_of[r["capture_id"]] / r["capture_id"] / "card.png"
+        card = Image.open(card_path).convert("RGB")
+        text_box = json.loads(card_path.with_name("meta.json").read_text(encoding="utf-8"))["text_box"]
         texts = [l["text"] for l in r["lines"]]
         for n, l in enumerate(r["lines"]):
             x, y, w, h = l["box"]
@@ -113,7 +144,8 @@ def main() -> int:
             crop.save(path)
             records.append({"line_id": line_id, "card_id": cid, "capture_id": r["capture_id"], "split": split,
                             "path": path.relative_to(args.out).as_posix(), "text": l["text"],
-                            "kind": line_kind(texts, n), "box": l["box"], "riven_type": r.get("riven_type")})
+                            "kind": line_kind(texts, n), "box": l["box"], "riven_type": r.get("riven_type"),
+                            "card": card_path.relative_to(args.out).as_posix(), "text_box": text_box})
     (lines_dir / "lines.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in records),
                                            encoding="utf-8")
 
@@ -122,22 +154,29 @@ def main() -> int:
     n_caps = collections.Counter(split_of[capture_to_card[r["capture_id"]]] for r in rows)
     n_lines = collections.Counter(x["split"] for x in records)
     print(f"{len(rows)} captures -> {len(cards)} cards ({len(rows) - len(cards)} repeat captures grouped)")
-    print(f"{'':8}{'cards':>7}{'captures':>10}{'lines':>8}")
-    for s in SPLITS:
-        print(f"{s:8}{n_cards[s]:>7}{n_caps[s]:>10}{n_lines[s]:>8}")
+    print(f"{'':11}{'cards':>7}{'captures':>10}{'lines':>8}")
+    for s in splits:
+        print(f"{s:11}{n_cards[s]:>7}{n_caps[s]:>10}{n_lines[s]:>8}")
 
-    cover = {s: collections.Counter() for s in SPLITS}
+    cover = {s: collections.Counter() for s in splits}
     for r in rows:
         for st in r["stats"]:
             cover[split_of[capture_to_card[r["capture_id"]]]][st["name"]] += 1
     print("\nstat coverage (cards per split)")
-    print(f"{'stat':42}{'train':>6}{'val':>6}{'test':>6}")
+    print(f"{'stat':42}" + "".join(f"{s[:5]:>6}" for s in splits))
     for name in stat_names():
-        c = [cover[s][name] for s in SPLITS]
+        c = [cover[s][name] for s in splits]
         if any(c):
             print(f"{name:42}" + "".join(f"{v:>6}" for v in c))
-    absent = [n for n in stat_names() if not any(cover[s][n] for s in SPLITS)]
-    eval_only = [n for n in stat_names() if not cover["train"][n] and (cover["val"][n] or cover["test"][n])]
+    args.coverage.parent.mkdir(parents=True, exist_ok=True)
+    with args.coverage.open("w", encoding="utf-8", newline="") as f:
+        f.write("stat,unit," + ",".join(splits) + ",total\n")
+        for name in stat_names():
+            c = [cover[s][name] for s in splits]
+            f.write(f"{name},{stat_unit(name)}," + ",".join(map(str, c)) + f",{sum(c)}\n")
+    print(f"(all {len(stat_names())} names -> {args.coverage})")
+    absent = [n for n in stat_names() if not any(cover[s][n] for s in splits)]
+    eval_only = [n for n in stat_names() if not cover["train"][n] and any(cover[s][n] for s in splits[1:])]
     print(f"\nnever seen ({len(absent)}): {', '.join(absent)}")
     print(f"in val/test but not train ({len(eval_only)}): {', '.join(eval_only) or 'none'}")
     print("(synthetic lines cover these; report them as 'unseen in real training data')")

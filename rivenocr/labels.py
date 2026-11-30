@@ -309,3 +309,11 @@ def fix_number(text: str) -> str:
     text = re.sub(r"(\d) (\d)(?=\s*%)", r"\1.\2", text)  # 92 8%
     text = re.sub(r"(\d) (\d+\.\d)", r"\1\2", text)  # 1 19.3%
     return text
+
+
+def same_card(a: dict, b: dict) -> bool:
+    """Two parsed cards show the same title and stats (values equal to the shown decimal)."""
+    if a["title"].lower() != b["title"].lower() or len(a["stats"]) != len(b["stats"]):
+        return False
+    return all(x["name"] == y["name"] and x["unit"] == y["unit"] and abs(x["value"] - y["value"]) < 0.051
+               for x, y in zip(a["stats"], b["stats"]))

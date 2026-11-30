@@ -2,7 +2,11 @@
 
     python eval.py --baseline tesseract --split test
     python eval.py --baseline tesseract --split test --no-preprocess --postprocess none
+    python eval.py --baseline tesseract --split test --prep lotus     # Lotus's 4 copies + vote
+    python eval.py --baseline tesseract --split test --prep lotus2    # one of those copies
+    python eval.py --baseline tesseract --split regression            # Lotus's 70 screenshots
     python eval.py --baseline tesseract --split test --brightness 0.55
+    python eval.py --baseline windows --split test --prep lotus       # Windows OCR, as Lotus runs it
     python eval.py --model runs/crnn/best.pt --split test
 
 Every model reads the same ground-truth line crops (data/lines/), so the comparison is about
@@ -24,24 +28,50 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from rivenocr.baselines import dim, tesseract_line
+from rivenocr.baselines import dim, tesseract_line, windows_line
 from rivenocr.metrics import score
 from rivenocr.postprocess import LEVELS, postprocess
+from rivenocr.preprocess import N_VARIANTS, line_crops, lotus_variants, vote
 
 DATA = Path("data")
+SPLITS = ("train", "val", "test", "regression")
+# simple: our own cleanup (brightest channel, 2x, stretched); raw: the crop as captured;
+# lotus: Lotus's four cleaned-up copies, read separately and majority-voted; lotusN: copy N only
+PREPS = ("simple", "raw", "lotus") + tuple(f"lotus{i}" for i in range(N_VARIANTS))
 
 
-def _tesseract_job(job: tuple[str, bool, float]) -> str:
-    path, pre, brightness = job
+ENGINES = {"tesseract": tesseract_line, "windows": windows_line}
+
+
+def _line_job(job: tuple[str, str, bool, float]) -> str:
+    engine, path, pre, brightness = job
     rgb = dim(np.array(Image.open(DATA / path).convert("RGB")), brightness)
-    return tesseract_line(rgb, pre)
+    return ENGINES[engine](rgb, pre)
+
+
+def _lotus_job(job: tuple[str, str, list[int], list[list[int]], float]) -> list[list[str]]:
+    """One card: Lotus's copies of its text box, every line read from each. [line][copy]."""
+    engine, card_path, text_box, boxes, brightness = job
+    card = dim(np.array(Image.open(DATA / card_path).convert("RGB")), brightness)
+    x, y, w, h = text_box
+    crops = line_crops(lotus_variants(card[y:y + h, x:x + w]), text_box, boxes)
+    return [[ENGINES[engine](c, use_preprocess=False) for c in copies] for copies in crops]
+
+
+def card_source(line: dict) -> tuple[str, list[int]]:
+    """The line's card.png (relative to data/) and the card's text box."""
+    path = line.get("card") or f"raw/{line['capture_id']}/card.png"
+    box = line.get("text_box")
+    if box is None:
+        box = json.loads((DATA / path).with_name("meta.json").read_text(encoding="utf-8"))["text_box"]
+    return path, box
 
 
 def run_name(args) -> str:
     src = args.baseline or Path(args.model).parent.name
     parts = [src, args.split]
-    if args.baseline == "tesseract" and args.no_preprocess:
-        parts.append("raw")
+    if args.baseline and args.prep != "simple":
+        parts.append(args.prep)
     parts.append(f"post-{args.postprocess}")
     if args.brightness != 1.0:
         parts.append(f"b{round(args.brightness * 100)}")
@@ -52,16 +82,21 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--model", help="checkpoint from train.py")
-    src.add_argument("--baseline", choices=["tesseract"], help="classical baseline")
-    ap.add_argument("--split", default="test", choices=["train", "val", "test"])
-    ap.add_argument("--postprocess", default="rules", choices=LEVELS,
-                    help="ablation: none, snap (stat names), rules (+ riven roll rules)")
-    ap.add_argument("--no-preprocess", action="store_true", help="Tesseract on the raw crop")
+    src.add_argument("--baseline", choices=sorted(ENGINES), help="classical baseline")
+    ap.add_argument("--split", default="test", choices=SPLITS)
+    ap.add_argument("--postprocess", default="rules", choices=LEVELS + ("all",),
+                    help="ablation: none, snap (stat names), rules (+ riven roll rules); "
+                         "all = one run per level from the same reads")
+    ap.add_argument("--prep", default="simple", choices=PREPS,
+                    help="Tesseract's input: simple (ours), raw, lotus (4 copies + vote), lotusN (copy N)")
+    ap.add_argument("--no-preprocess", action="store_true", help="same as --prep raw")
     ap.add_argument("--brightness", type=float, default=1.0, help="dim crops to this level (robustness test)")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--out", type=Path, default=Path("runs/eval"))
     args = ap.parse_args()
 
+    if args.no_preprocess:
+        args.prep = "raw"
     if args.model:
         raise NotImplementedError("model evaluation arrives with train.py (stage 3)")
 
@@ -72,9 +107,22 @@ def main() -> int:
         return 1
 
     t0 = time.time()
-    jobs = [(l["path"], not args.no_preprocess, args.brightness) for l in lines]
-    with ProcessPoolExecutor(args.workers) as pool:
-        raw = list(pool.map(_tesseract_job, jobs, chunksize=8))
+    if args.prep.startswith("lotus"):
+        cards = collections.defaultdict(list)
+        for l in lines:
+            cards[card_source(l)[0]].append(l)
+        jobs = [(args.baseline, path, card_source(ls[0])[1], [l["box"] for l in ls], args.brightness)
+                for path, ls in cards.items()]
+        with ProcessPoolExecutor(args.workers) as pool:
+            for ls, reads in zip(cards.values(), pool.map(_lotus_job, jobs, chunksize=2)):
+                for l, r in zip(ls, reads):
+                    l["copies"] = r
+        pick = vote if args.prep == "lotus" else (lambda r, i=int(args.prep[5:]): r[i])
+        raw = [pick(l["copies"]) for l in lines]
+    else:
+        jobs = [(args.baseline, l["path"], args.prep != "raw", args.brightness) for l in lines]
+        with ProcessPoolExecutor(args.workers) as pool:
+            raw = list(pool.map(_line_job, jobs, chunksize=8))
     secs = time.time() - t0
 
     # post-process per card, in line order
@@ -86,26 +134,34 @@ def main() -> int:
         by_card[l["capture_id"]].append(l)
     for card in by_card.values():
         card.sort(key=lambda x: x["n"])
+    for level in LEVELS if args.postprocess == "all" else (args.postprocess,):
+        args.postprocess = level
+        write_run(args, lines, by_card, secs)
+    return 0
+
+
+def write_run(args, lines: list[dict], by_card: dict, secs: float) -> None:
+    for card in by_card.values():
         for l, p in zip(card, postprocess([x["raw_pred"] for x in card], args.postprocess)):
             l["pred"] = p
 
     m = score(lines)
     m.update({"name": run_name(args), "split": args.split, "baseline": args.baseline,
-              "preprocess": not args.no_preprocess, "postprocess": args.postprocess,
+              "preprocess": args.prep, "postprocess": args.postprocess,
               "brightness": args.brightness, "seconds": round(secs, 1),
               "ms_per_line": round(1000 * secs / len(lines), 1)})
     out = args.out / m["name"]
     out.mkdir(parents=True, exist_ok=True)
     (out / "metrics.json").write_text(json.dumps(m, indent=1), encoding="utf-8")
     (out / "predictions.jsonl").write_text(
-        "".join(json.dumps({k: l[k] for k in ("line_id", "capture_id", "kind", "text", "raw_pred", "pred")},
+        "".join(json.dumps({k: l[k] for k in ("line_id", "capture_id", "kind", "text", "raw_pred", "pred", "copies")
+                            if k in l},
                            ensure_ascii=False) + "\n" for l in lines), encoding="utf-8")
 
     print(f"{m['name']}: {m['lines']} lines, {m['cards']} cards, {m['ms_per_line']} ms/line")
     print(f"  CER {m['cer']:.4f}  line exact {m['line_exact']:.3f}  stat exact {m['stat_exact']:.3f}  "
           f"title exact {m['title_exact']:.3f}  card exact {m['card_exact']:.3f}")
     print("  by kind: " + "  ".join(f"{k} CER {v['cer']:.3f} ({v['lines']})" for k, v in m["by_kind"].items()))
-    return 0
 
 
 if __name__ == "__main__":
