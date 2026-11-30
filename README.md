@@ -1,0 +1,93 @@
+# wf-rivenOCR
+
+Reading riven mod cards from Warframe screenshots: classical OCR against learned text
+recognizers, with and without domain-aware post-processing.
+
+Final project for *Visual Perception and Learning*. The capture side lives in the
+[Lotus companion app](https://github.com/t-2ddy/Lotus-Warframe-Companion-App); this repo
+holds the dataset tools, training, evaluation and the report.
+
+Schedule, stages and gates: [`PLAN.md`](PLAN.md).
+
+## What is compared
+
+| Model | Kind | Notes |
+| --- | --- | --- |
+| Tesseract 5 | Classical baseline | With and without our preprocessing |
+| Windows OCR + Lotus pipeline | Classical baseline | Results imported from Lotus's regression tests (Windows only) |
+| CRNN (CNN + BiLSTM + CTC) | Deep, from scratch | Pretrained on synthetic lines, fine-tuned on real ones |
+| PARSeq | Deep, pretrained | Fine-tuned on real + synthetic lines |
+
+Every model's output goes through the same post-processor (stat-name matching and
+number fixes), which is switched on and off as an ablation.
+
+**Metrics:** character error rate (CER), exact match per stat, whole-card accuracy, and
+all three at 100 / 75 / 55 / 40% card brightness.
+
+## Setup
+
+Requires Windows or Linux, Python 3.12+, and an NVIDIA GPU for training. Evaluation also
+runs on CPU.
+
+```powershell
+py -m venv .venv
+.venv\Scripts\activate
+# RTX 50-series (Blackwell) needs PyTorch 2.7+ built for CUDA 12.8 or later:
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+pip install -r requirements.txt
+pip install -e .
+python scripts/check_cuda.py
+```
+
+Tesseract is a separate install: on Windows use the UB Mannheim build and make sure
+`tesseract` is on `PATH`.
+
+## Data
+
+The dataset is not in git. See [`data/README.md`](data/README.md) for the layout and how
+to get it. In short:
+
+1. Capture cards in game with the Lotus capture hotkey (saves crop + draft label).
+2. Review and fix labels: `python tools/review_labels.py data/raw`
+3. Build the split (by card, never by image) and the line crops:
+   `python tools/make_splits.py --seed 0`
+4. Render synthetic lines: `python tools/render_synthetic.py --count 50000`
+
+## Reproducing the results
+
+```powershell
+python train.py --config configs/crnn.yaml
+python train.py --config configs/parseq.yaml
+python eval.py --model runs/crnn/best.pt --split test
+python eval.py --model runs/parseq/best.pt --split test
+python eval.py --baseline tesseract --split test
+python visualize.py --runs runs/ --out figures/
+```
+
+Every run writes its config, seed, metrics per epoch and checkpoints to `runs/<name>/`.
+`visualize.py` builds the training curves, sensitivity plots, results tables and the
+failure-case grids used in the report.
+
+## Layout
+
+```
+configs/        training configs (one per model / experiment)
+data/           dataset (not in git), see data/README.md
+rivenocr/       shared library code: data loading, models, metrics, post-processing
+tools/          dataset tools: label review, splits, synthetic rendering
+scripts/        setup checks
+train.py        training entry point
+eval.py         evaluation entry point (models and baselines)
+visualize.py    figures and tables for the report
+report/         LaTeX report
+runs/           training outputs (not in git)
+figures/        generated figures (not in git)
+```
+
+## Data policy
+
+Only card crops and their text labels are released. No account data, inventory data,
+logs or player names. Capture is screenshot-only: nothing reads or modifies game memory.
+
+Warframe and riven mods are property of Digital Extremes. This is a non-commercial
+research project.

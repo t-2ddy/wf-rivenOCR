@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rivenocr"
+version = "0.1.0"
+description = "Riven card text recognition: classical vs. learned OCR on game UI"
+requires-python = ">=3.12"
+
+[tool.setuptools.packages.find]
+include = ["rivenocr*"]

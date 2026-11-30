@@ -1,0 +1,15 @@
+# PyTorch is installed separately (see README) so the CUDA build can be chosen:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+# After the first working install, freeze exact versions for the submission:
+#   pip freeze > requirements.lock.txt
+
+numpy>=2.0
+pillow>=11.0
+opencv-python>=4.10
+pyyaml>=6.0
+tqdm>=4.66
+matplotlib>=3.9
+pandas>=2.2
+rapidfuzz>=3.9        # edit distance for stat-name matching
+pytesseract>=0.3.13   # Tesseract baseline (needs the tesseract binary on PATH)
+timm>=1.0             # PARSeq's ViT encoder
