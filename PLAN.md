@@ -19,6 +19,7 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 - [ ] First commit pushed (decide license + commit identity first)
 
 **Gate**
+
 - [ ] `python scripts/check_cuda.py` passes on the RTX 5070 Ti
 - [ ] `tesseract --version` works
 - [ ] `requirements.lock.txt` frozen and committed
@@ -38,6 +39,7 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 - [ ] Lotus Windows OCR results imported (138/140 images, 79/81 text, run 18 Nov)
 
 **Gate**
+
 - [ ] 10 test captures go hotkey → review → `labels.jsonl` with no manual file editing
 - [ ] Reviewing one card takes ≤ 15 s
 - [ ] Tesseract baseline numbers exist (with and without preprocessing) for the checkup
@@ -63,6 +65,7 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 - [ ] Checkup writeup submitted (Fri 20 Nov), with Stage 1 baseline numbers
 
 **Gate**
+
 - [ ] No `card_id` appears in two splits (script asserts it)
 - [ ] 100% of test labels checked
 - [ ] Stat coverage table printed: every stat name appears at least once in train
@@ -82,6 +85,7 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 - [ ] Synthetic-only vs. real-only vs. both (first ablation)
 
 **Gate**
+
 - [ ] Training curves saved; no divergence; val CER stops improving before the last epoch (early stopping fired)
 - [ ] CRNN beats raw Tesseract on val CER
 - [ ] A sanity check: model overfits 50 lines to ~0 CER (proves the pipeline is wired right)
@@ -98,6 +102,7 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 - [ ] Log the same curves and metrics as CRNN
 
 **Gate**
+
 - [ ] Fine-tuned PARSeq beats zero-shot PARSeq on val CER
 - [ ] Checkpoints and curves saved under `runs/parseq/`
 
@@ -117,6 +122,7 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 - [ ] Per-stat accuracy (rare stats reported separately)
 
 **Gate**
+
 - [ ] `python visualize.py` regenerates every figure and table from `runs/` in one command
 - [ ] Every number in the tables traces to a run folder with its config and seed
 
@@ -131,6 +137,7 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 - [ ] Dataset release (card crops + labels only, no names or account data)
 
 **Gate (definition of done)**
+
 - [ ] Fresh clone in a new folder → setup → `eval.py` reproduces the test table
 - [ ] Training, evaluation and visualization are separate scripts
 - [ ] Report has all four result types + ablation table + failure analysis
