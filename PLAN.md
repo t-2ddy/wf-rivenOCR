@@ -120,21 +120,25 @@ runs: only one program can read the game's log channel.
 
 ---
 
-## Stage 5: Experiments (Mon 23 – Tue 24 Nov)
+## Stage 5: Experiments (Mon 23 – Tue 24 Nov; done 30 Nov)
 
 **Goal:** all four result types the guide asks for.
 
-- [ ] **Quantitative comparison:** all models on the test split, best settings: CER, per-stat exact match, whole-card accuracy
-- [ ] **Ablation:** post-processor on/off; one vs. four preprocessed copies; majority vote on/off
-- [ ] **Sensitivity:** ~~uniform brightness~~ (Tesseract unaffected at 40%: binarisation cancels it) → resolution 100 / 75 / 50% and fade-in (blend toward background) + noise; real training lines 250 / 500 / 1,000 / all
-- [ ] **Convergence curves:** from Stages 3–4
-- [ ] **Qualitative:** grid of cards each model gets right/wrong; 5+ failure cases with a stated cause
-- [ ] Per-stat accuracy (rare stats reported separately)
+Rule: every setting (input, post-processing level, sensitivity levels) is chosen on **val**; test and
+regression are only scored. `visualize.py` makes the choice (card accuracy, then CER, then the simpler
+setting) and every table states it.
+
+- [x] **Quantitative comparison:** all models + baselines on test and regression at their val-chosen settings: CER (raw and post-processed), line / stat / title / card exact, ms/line (`figures/table_main_<split>`; `scripts/models.sh`, `scripts/baselines.sh val`)
+- [x] **Ablation:** post-processor none / snap / rules (`table_postprocess_<split>`); raw vs our cleanup vs each of Lotus's 4 copies vs 4 copies + vote, for Tesseract, Windows OCR **and** the CRNN / PARSeq (models read the copies inverted back to light-on-dark; `table_prep_<split>`)
+- [x] **Sensitivity:** ~~uniform brightness~~ → resolution 100 / 75 / 50%, fade-in 1–0.1 under noise σ 10, noise σ 0–60, all engines on test (`eval.py --scale/--fade/--noise`, `scripts/sensitivity.sh`, `sensitivity_test.png`); fade/noise levels picked by a val probe (`runs/eval_probe/`, `sensitivity_probe_val.md`). Data size: real lines 0 / 250 / 500 / 1,000 / all for CRNN and PARSeq (`train.py --real-lines`, whole cards, seeded, nested, same steps; `scripts/datasize.sh`, `datasize.png`, `table_datasize`). One seed per point (`scripts/seeds.sh` exists, not run)
+- [x] **Convergence curves:** `curves_<run>.png` (best epoch marked, readable log axes), `curves_compare.png` against training lines seen
+- [x] **Qualitative:** `cards_correct_<split>.png` (every card × system), `card_examples_<split>.png` (the 6 most disputed cards, every wrong line), `failures_<split>.png` (8 cases, cause each, in `report/failure_causes.yaml`), `failures_<split>.md` (every wrong line)
+- [x] Per-stat accuracy (`table_per_stat_<split>`); rare stats (< 5 training cards) pooled and listed apart. The 9 names never on a real training card don't occur in test or regression either: not measurable on real cards (limitation in the report)
 
 **Gate**
 
-- [ ] `python visualize.py` regenerates every figure and table from `runs/` in one command
-- [ ] Every number in the tables traces to a run folder with its config and seed
+- [x] `python visualize.py` regenerates every figure and table from `runs/` in one command (~10 s)
+- [x] Every number in the tables traces to a run folder: `runs/eval/<name>/metrics.json` (eval command, settings, checkpoint; model seed + config in `runs/<model>/config.json`); Lotus app row from `runs/eval/windows-ocr_lotus-pipeline/course_cards.log`
 
 ---
 
@@ -183,3 +187,7 @@ First absorb any slip from Stages 0–6. Only then, in this order:
 | 30 Nov | 1–2 | Decision: Windows OCR is reported as is (post-processor not adapted to its errors); the report explains why it trails Tesseract at line level while Lotus's full pipeline reads 77/78 test cards |
 | 30 Nov | 3 | Stage 3 done. Synthetic renderer, CRNN, train/eval/visualize. Val: CRNN (synth → real) CER 0.14%, card exact 97.6% raw, 98.8% with rules; real only 0.27% / 88.0%; synthetic only 0.94% / 78.3%. Fixed a post-processor bug: "snap" completed the first half of a wrapped stat name ("Fire Rate (x2 for" → "… Bows)"), hurting every engine's snap numbers; correct text is now unchanged at every level (`tests/test_postprocess.py`). All evals re-run. Test split not yet scored for the CRNN (Stage 5) |
 | 30 Nov | 4 | Stage 4 done (val only). PARSeq-S ported without lightning (masks checked against upstream in `tests/test_parseq.py`). Zero-shot (released weights, 32×128, no space symbol): CER 9.31% raw, line exact 7.5%, card 0%; post-processing lifts stat exact to 90% but titles stay 0% (no spaces), and "rules" mangles wrapped lines (wrap CER 42%). Fine-tuned (32×256, 50/50 real/synthetic, 250 steps × 64 per epoch, lr 1e-4, augmentation same as CRNN): best at epoch 2, early stop at 7, 3.1 min. Val CER 0.19% raw / 0.08% rules; card exact 98.8% raw and with rules (CRNN: 97.6% / 98.8%). Val CER flat at 0.19% (3 lines wrong) from epoch 2 on while val loss slowly rose: val is saturated, the test split has to separate CRNN and PARSeq. 10 ms/line vs CRNN 5 ms. Augment `scale` changed from [0.9, 1.1] (a no-op above 1) to the CRNN's [0.5, 1.0] |
+| 30 Nov | 5 | Stage 5 done. Val choices: Tesseract **copy 2 (fixed) + rules** (90.4% val cards vs raw 89.2%: one card), Windows our cleanup + rules, every model raw + rules. So the main test row for Tesseract is 83.3% cards / CER 0.26%, not raw + rules' 93.6% (chosen on test before; now only in the ablation table). Test cards, post-processed: PARSeq fine-tuned **78/78** (CER 0.00%), CRNN synth→real 76/78 (0.03%), synth only 72, real only 70, Tesseract 65, Windows 50, PARSeq zero-shot 0; Lotus app 77/78. Regression: PARSeq 100%, CRNN 98.6%, Tesseract 97.1%, Windows 65.7%. Models 0.5–1.0 ms/line on GPU vs Tesseract 58 (8 CPU processes) |
+| 30 Nov | 5 | Ablations: rules never lower test card accuracy (Tesseract 24→83%, CRNN 94→97%, PARSeq 100→100%; snap alone can: PARSeq 96%); Lotus's 4 copies + vote never beat the best single input; on the copies the CRNN collapses (test cards 97→47%), PARSeq holds (99–100%). Sensitivity (test): Windows OCR fails below full resolution (64→9→0% cards at 75/50%); the rest within ~5 points, except the synthetic-only CRNN (92→77% at 50%); fade under noise σ 10 breaks Tesseract at 0.2 (8–40% cards), the real-only CRNN at 0.3 and the synth→real CRNN at 0.1, PARSeq keeps 59% at 0.1; noise σ 60: PARSeq 95%, CRNN 54%, Tesseract ≤ 14%. Fade alone changes nothing (contrast stretching), hence the noise. Data size: CRNN synth only 92% test cards, 97–100% from 244 real lines on; PARSeq 99–100% at every size: 1–2 card swings are noise (one seed) |
+| 30 Nov | 5 | Found: `train.py` exits 127 after a successful CRNN run (CUDA teardown on Windows); scripts now check `last.pt`. Post-processor limits documented as failure cases, not fixed: wrap re-split by a misread head's word count (PARSeq regression line CER 0.15% → 0.73% with rules, cards still 100%), no value-range check (Tesseract's minus read as 7 → "-739.5%"), '%' completed but not 's' (Combo Duration) |
+

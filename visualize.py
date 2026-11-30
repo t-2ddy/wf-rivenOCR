@@ -363,11 +363,11 @@ def prep_tables(ev: Evals, out: Path) -> None:
 
 # -- sensitivity -------------------------------------------------------------------------------
 SWEEPS = [
-    ("resolution", "capture resolution (% of 1440p)", [(100, (1.0, 1.0, 1.0, 0.0)), (75, (1.0, 0.75, 1.0, 0.0)),
+    ("resolution", "resolution (% of 1440p)", [(100, (1.0, 1.0, 1.0, 0.0)), (75, (1.0, 0.75, 1.0, 0.0)),
                                                         (50, (1.0, 0.5, 1.0, 0.0))]),
-    ("fade", "faded in (fraction visible), noise σ = 10",
+    ("fade", "fraction faded in (+ noise σ 10)",
      [(f, (1.0, 1.0, f, 10.0)) for f in (1.0, 0.5, 0.3, 0.2, 0.1)]),
-    ("noise", "Gaussian noise σ (grey levels)", [(n, (1.0, 1.0, 1.0, float(n))) for n in (0, 10, 20, 40, 60)]),
+    ("noise", "noise σ (grey levels)", [(n, (1.0, 1.0, 1.0, float(n))) for n in (0, 10, 20, 40, 60)]),
 ]
 
 
@@ -396,8 +396,9 @@ def sensitivity(ev: Evals, out: Path, split: str = "test") -> None:
         return
     fig, axes = plt.subplots(2, 3, figsize=(7.2, 4.6), constrained_layout=True, sharey="row")
     head, rows_card, rows_cer = ["System"], [], []
-    for _, title, pts in SWEEPS:
-        head += [f"{title.split(' (')[0].split(',')[0]} {x:g}" for x, _ in pts]
+    for key, title, pts in SWEEPS:
+        short = {"resolution": "res. %", "fade": "fade (σ 10)", "noise": "noise σ"}[key]
+        head += [f"{short} {x:g}" for x, _ in pts]
     for src, prep, post, label, style in engines:
         rc, rr = [label], [label]
         for j, (_, title, pts) in enumerate(SWEEPS):
@@ -410,8 +411,7 @@ def sensitivity(ev: Evals, out: Path, split: str = "test") -> None:
                     xs.append(x)
                     card.append(100 * m["card_exact"])
                     cer.append(max(100 * m["cer"], 0.01))
-            if src != "parseq_zeroshot":  # 0 cards everywhere; in the table
-                axes[0, j].plot(xs, card, label=label, ms=3, lw=1.1, **style)
+            axes[0, j].plot(xs, card, label=label, ms=3, lw=1.1, **style)
             axes[1, j].plot(xs, cer, ms=3, lw=1.1, **style)
         rows_card.append(rc)
         rows_cer.append(rr)
@@ -425,7 +425,7 @@ def sensitivity(ev: Evals, out: Path, split: str = "test") -> None:
         log_axis(axes[1, j])
         axes[1, j].set_xlabel(title)
     axes[0, 0].set_ylabel(f"card accuracy (%), {split}")
-    axes[1, 0].set_ylabel(f"CER (%), {split}")
+    axes[1, 0].set_ylabel(f"CER (%), {split}; 0 drawn at 0.01")
     axes[1, 1].set_xscale("linear")
     axes[1, 1].set_xticks([1.0, 0.5, 0.3, 0.2, 0.1])
     h, l = axes[0, 0].get_legend_handles_labels()
@@ -539,7 +539,8 @@ def datasize(ev: Evals, runs: Path, out: Path, lines: dict) -> None:
         return
     for ax in (a, b):
         log_axis(ax, "x")
-        ax.set_xlabel("real training lines (whole cards; 30 = none)")
+        ax.set_xticks([30, 100, 250, 500, 1000], ["0", "100", "250", "500", "1000"])
+        ax.set_xlabel("real training lines (whole cards)")
         ax.grid(alpha=0.3, which="both")
     log_axis(a)
     a.set_ylabel("CER (%), raw output")
@@ -552,7 +553,8 @@ def datasize(ev: Evals, runs: Path, out: Path, lines: dict) -> None:
                 "size gets the same number of optimiser steps (the subset is repeated to the full set's epoch "
                 "size). CRNN: synthetic pretrain, then real fine-tune; 0 real lines = synthetic only. PARSeq: 50/50 "
                 "real/synthetic batches. Mean ± standard deviation over seeds (each seed also draws its own cards); "
-                "figure bars: min-max. Card accuracy at the val-chosen post-processing level (rules).")
+                "figure bars: min-max. Card accuracy at the val-chosen post-processing level (rules). With one seed per point, a difference "
+                "of one or two cards (1.2-2.6 points) is within run-to-run noise, not a trend.")
 
 
 def seed_table(ev: Evals, runs: Path, out: Path) -> None:

@@ -91,7 +91,7 @@ post-processing levels):
 bash scripts/baselines.sh val          # Tesseract / Windows OCR x every input (also: test, regression)
 bash scripts/models.sh                 # every trained model on val, test, regression (+ Lotus's copies)
 bash scripts/datasize.sh               # CRNN and PARSeq on 250 / 500 / 1,000 real lines (~45 min)
-bash scripts/seeds.sh                  # seeds 1 and 2: main models and the data-size runs (~2 h)
+# bash scripts/seeds.sh                # optional, not run for the report: seeds 1 and 2 (~2 h)
 bash scripts/sensitivity.sh test       # resolution, fade-in + noise, noise (levels chosen on val)
 python visualize.py                    # every table and figure in figures/
 ```
