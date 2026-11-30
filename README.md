@@ -30,14 +30,17 @@ Requires Windows or Linux, Python 3.12+, and an NVIDIA GPU for training. Evaluat
 runs on CPU.
 
 ```powershell
-py -m venv .venv
-.venv\Scripts\activate
+py -m venv venv
+venv\Scripts\activate
 # RTX 50-series (Blackwell) needs PyTorch 2.7+ built for CUDA 12.8 or later:
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements.txt
 pip install -e .
 python scripts/check_cuda.py
 ```
+
+To reproduce the exact versions used for the report instead:
+`pip install -r requirements.lock.txt --extra-index-url https://download.pytorch.org/whl/cu128`
 
 Tesseract is a separate install: on Windows use the UB Mannheim build and make sure
 `tesseract` is on `PATH`.

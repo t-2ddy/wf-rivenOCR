@@ -14,15 +14,15 @@ Checkup writeup: https://claude.ai/artifact/Qav6p8Jy9BSenT8vAeXYf3
 
 **Goal:** a repo and GPU setup that can train.
 
-- [ ] `.venv` created; PyTorch installed from the cu128 index; `pip install -r requirements.txt`; `pip install -e .`
-- [ ] Tesseract installed and on `PATH`
-- [ ] First commit pushed (decide license + commit identity first)
+- [x] `venv` created; PyTorch installed from the cu128 index; `pip install -r requirements.txt`; `pip install -e .`
+- [x] Tesseract installed and on `PATH`
+- [x] First commit pushed (license still undecided)
 
 **Gate**
 
-- [ ] `python scripts/check_cuda.py` passes on the RTX 5070 Ti
-- [ ] `tesseract --version` works
-- [ ] `requirements.lock.txt` frozen and committed
+- [x] `python scripts/check_cuda.py` passes on the RTX 5070 Ti (torch 2.11.0+cu128, compute 12.0, 15.9 GB)
+- [x] `tesseract --version` works (5.4.0; pytesseract finds it)
+- [x] `requirements.lock.txt` frozen and committed
 
 **Fallback:** if a package won't install on Python 3.14, install Python 3.12 and rebuild the venv.
 
@@ -163,3 +163,4 @@ First absorb any slip from Stages 0–6. Only then, in this order:
 | Date | Stage | Note |
 | --- | --- | --- |
 | 18 Nov | 0 | Repo skeleton created; Lotus baseline run: 138/140 images, 79/81 text (dev set) |
+| 19 Nov | 0 | Gate passed: CUDA check, Tesseract 5.4.0, lock file frozen |
