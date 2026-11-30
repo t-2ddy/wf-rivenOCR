@@ -1,9 +1,14 @@
+# PARSeq-S (Bautista & Atienza 2022), released scene-text weights fine-tuned on our lines.
+# Zero-shot reference (released weights, 32x128, 25 chars, val only):
+#   python train.py --config configs/parseq.yaml --zero-shot   -> runs/parseq_zeroshot/
 name: parseq
 seed: 0
 model:
   kind: parseq
-  pretrained: parseq   # pretrained scene-text checkpoint
-  img_size: [32, 128]
+  pretrained: parseq     # github.com/baudm/parseq release v1.0.0 (parseq-bb5792a6.pt)
+  img_size: [32, 256]    # pretrained at 32x128; position embedding resampled (long stat lines)
+  max_label_length: 32   # pretrained 25 (our real lines: 25 at most); extra position queries start fresh
+  refine_iters: 1
 data:
   real: data/lines
   synthetic: data/synthetic
@@ -11,17 +16,20 @@ data:
   synthetic_ratio: 0.5   # share of each batch drawn from synthetic lines
 train:
   epochs: 20
+  steps_per_epoch: 250   # 250 x 64 = 8,000 real + 8,000 synthetic lines per epoch
   batch_size: 64
   lr: 1.0e-4
   warmup_steps: 500
   optimizer: adamw
   weight_decay: 1.0e-4
-  amp: true
+  amp: true              # bf16 autocast (always on with CUDA, as for the CRNN)
   grad_clip: 1.0
   early_stop_patience: 5   # on validation CER
-augment:
+  overfit_lr: 1.0e-4       # --overfit sanity check (1e-3 is for the from-scratch CRNN)
+augment:                 # same as the CRNN, so the Stage 5 sensitivity tests compare like for like
   brightness: [0.4, 1.0]
   blur_sigma: [0.0, 1.0]
-  scale: [0.9, 1.1]
+  scale: [0.5, 1.0]
+  shift: 2
   jpeg_quality: [60, 100]
 out: runs/parseq

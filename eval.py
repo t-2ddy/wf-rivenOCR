@@ -68,20 +68,21 @@ def card_source(line: dict) -> tuple[str, list[int]]:
 
 
 def model_reads(ckpt_path: str, lines: list[dict], brightness: float, batch: int = 256) -> list[str]:
-    """A train.py checkpoint's greedy reads of the line crops (GPU if there is one)."""
+    """A train.py checkpoint's reads of the line crops (GPU if there is one): greedy CTC for the CRNN,
+    autoregressive + one refinement pass for PARSeq (each model's ``decode``)."""
     import torch
 
     from rivenocr.charset import Charset
     from rivenocr.data import LineDataset, collate
-    from rivenocr.models import build
+    from rivenocr.models import build, input_size
 
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     cfg, charset = ck["config"], Charset(ck["charset"])
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = build(cfg, len(charset)).to(device).eval()
+    model = build(cfg, charset).to(device).eval()
     model.load_state_dict(ck["model"])
-    m = cfg["model"]
-    ds = LineDataset([], charset, m.get("img_height", 32), m.get("max_width", 512))
+    height, fixed = input_size(cfg)
+    ds = LineDataset([], charset, height, cfg["model"].get("max_width", 512), fixed_width=fixed)
     out = []
     with torch.no_grad():
         for i in range(0, len(lines), batch):
@@ -91,9 +92,7 @@ def model_reads(ckpt_path: str, lines: list[dict], brightness: float, batch: int
                 items.append((ds.image(rgb), l["text"], k))
             x, widths, _, _ = collate(items)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
-                logits = model(x.to(device))
-            lens = model.out_lengths(widths)
-            out += [charset.decode_ctc(ids[: lens[k]]) for k, ids in enumerate(logits.argmax(2).cpu())]
+                out += model.decode(x.to(device), widths)
     return out
 
 

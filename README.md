@@ -16,7 +16,7 @@ Schedule, stages and gates: [`PLAN.md`](PLAN.md).
 | Tesseract 5 | Classical baseline | Raw crop, our preprocessing, or Lotus's four copies + vote |
 | Windows OCR | Classical baseline | What Lotus uses; same inputs as Tesseract (Windows only) |
 | CRNN (CNN + BiLSTM + CTC) | Deep, from scratch | Pretrained on synthetic lines, fine-tuned on real ones |
-| PARSeq | Deep, pretrained | Fine-tuned on real + synthetic lines |
+| PARSeq | Deep, pretrained | Released scene-text weights, fine-tuned on real + synthetic lines (50/50 batches); zero-shot as a reference |
 
 Every model's output goes through the same post-processor (stat-name matching and
 number fixes), which is switched on and off as an ablation.
@@ -68,15 +68,20 @@ python train.py --config configs/crnn.yaml --overfit 50   # sanity check: memori
 python train.py --config configs/crnn.yaml          # synthetic pretrain -> real fine-tune (~10 min)
 python train.py --config configs/crnn_real.yaml     # ablation: real lines only
 python train.py --config configs/crnn_synth.yaml    # ablation: synthetic lines only
-python train.py --config configs/parseq.yaml
+python train.py --config configs/parseq.yaml --overfit 50 # sanity check for PARSeq too
+python train.py --config configs/parseq.yaml --zero-shot  # released PARSeq weights, no training (reference)
+python train.py --config configs/parseq.yaml        # fine-tune PARSeq on real + synthetic lines
 python eval.py --model runs/crnn/best.pt --split test --postprocess all
 python eval.py --model runs/parseq/best.pt --split test --postprocess all
 python eval.py --baseline tesseract --split test --prep raw
 python eval.py --baseline windows --split test --prep lotus
 python eval.py --baseline tesseract --split regression --prep raw
-python -m pytest tests          # the Lotus preprocessing port matches Lotus pixel for pixel
+python -m pytest tests          # Lotus preprocessing port, CTC decoding, PARSeq port, post-processor
 python visualize.py --runs runs/ --out figures/
 ```
+
+PARSeq is our port of the authors' model code (`rivenocr/parseq.py`, no pytorch-lightning
+needed); its released weights (91 MB) are downloaded to the torch hub cache on first use.
 
 Every run writes its config, seed, metrics per epoch and checkpoints to `runs/<name>/`.
 `visualize.py` builds the training curves, sensitivity plots, results tables and the

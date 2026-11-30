@@ -4,9 +4,13 @@
     python train.py --config configs/crnn_real.yaml            # ablation: real lines only
     python train.py --config configs/crnn_synth.yaml           # ablation: synthetic lines only
     python train.py --config configs/crnn.yaml --overfit 50    # sanity check: memorise 50 lines
+    python train.py --config configs/parseq.yaml               # pretrained PARSeq, fine-tuned
+    python train.py --config configs/parseq.yaml --zero-shot   # pretrained PARSeq as released, val only
 
-Each stage in the config trains on its data (``synthetic`` or ``real`` = data/lines train split)
-and checks the real validation split after every epoch. Early stopping watches validation CER
+Each stage in the config trains on its data (``synthetic``, ``real`` = data/lines train split, or
+``mixed`` = batches split between the two by ``synthetic_ratio``, ``steps_per_epoch`` batches per
+epoch) and checks the real validation split after every epoch. A config without ``stages`` (PARSeq)
+is one ``finetune`` stage built from its ``epochs`` / ``lr`` / ``warmup_steps``. Early stopping watches validation CER
 (raw model output, no post-processing); each stage keeps its best weights and the next stage
 starts from them.
 
@@ -25,46 +29,51 @@ from pathlib import Path
 
 import torch
 from torch import nn
-from torch.utils.data import DataLoader
+from torch.utils.data import ConcatDataset, DataLoader
 
 from rivenocr.charset import Charset
-from rivenocr.data import LineDataset, collate, load_records
+from rivenocr.data import LineDataset, MixedBatches, collate, load_records
 from rivenocr.metrics import cer
-from rivenocr.models import build, n_params
+from rivenocr.models import build, input_size, n_params
 from rivenocr.utils import ROOT, load_config, run_dir, set_seed
 
 
-def loader(records, charset, cfg, train: bool, workers: int, seed: int, augment: bool = True) -> DataLoader:
-    m = cfg["model"]
-    ds = LineDataset(records, charset, m.get("img_height", 32), m.get("max_width", 512),
-                     cfg.get("augment") if (train and augment) else None, seed)
-    return DataLoader(ds, batch_size=cfg["train"]["batch_size"], shuffle=train, num_workers=workers,
-                      collate_fn=collate, persistent_workers=workers > 0, pin_memory=True,
-                      drop_last=False)
+def dataset(records, charset, cfg, augment: bool, seed: int) -> LineDataset:
+    height, fixed = input_size(cfg)
+    return LineDataset(records, charset, height, cfg["model"].get("max_width", 512),
+                       cfg.get("augment") if augment else None, seed, fixed_width=fixed)
 
 
-def ctc_loss(model, logits, widths, texts, charset, ctc) -> torch.Tensor:
-    log_probs = logits.float().log_softmax(2).transpose(0, 1)  # T x N x C
-    in_lens = model.out_lengths(widths).clamp(max=logits.shape[1])
-    targets = [torch.tensor(charset.encode(t), dtype=torch.long) for t in texts]
-    tgt_lens = torch.tensor([len(t) for t in targets])
-    return ctc(log_probs, torch.cat(targets), in_lens, tgt_lens)
+def loader(data: dict, kind: str, charset, cfg, train: bool, workers: int, seed: int, augment: bool = True,
+           steps: int | None = None) -> DataLoader:
+    common = dict(num_workers=workers, collate_fn=collate, persistent_workers=workers > 0, pin_memory=True)
+    bs = cfg["train"]["batch_size"]
+    if kind == "mixed":  # real + synthetic in every batch
+        ds = ConcatDataset([dataset(data["real"], charset, cfg, augment, seed),
+                            dataset(data["synthetic"], charset, cfg, augment, seed + 1)])
+        sampler = MixedBatches(len(data["real"]), len(data["synthetic"]), bs, cfg["data"]["synthetic_ratio"],
+                               steps, seed)
+        return DataLoader(ds, batch_sampler=sampler, **common)
+    ds = dataset(data[kind], charset, cfg, train and augment, seed)
+    return DataLoader(ds, batch_size=bs, shuffle=train, drop_last=False, **common)
+
+
+def amp(device):
+    return torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda")
 
 
 @torch.no_grad()
-def evaluate(model, dl, charset, ctc, device) -> dict:
+def evaluate(model, dl, device) -> dict:
     model.eval()
     loss_sum = n = edits = chars = exact = 0
     preds = {}
     for x, widths, texts, idx in dl:
         x = x.to(device, non_blocking=True)
-        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
-            logits = model(x)
-        loss_sum += ctc_loss(model, logits, widths, texts, charset, ctc).item() * len(texts)
+        with amp(device):
+            loss_sum += model.loss(x, widths, texts).item() * len(texts)
+            decoded = model.decode(x, widths)
         n += len(texts)
-        lens = model.out_lengths(widths)
-        for k, ids in enumerate(logits.argmax(2).cpu()):
-            p = charset.decode_ctc(ids[: lens[k]])
+        for k, p in enumerate(decoded):
             e, c = cer(p, texts[k])
             edits, chars, exact = edits + e, chars + c, exact + (p == texts[k])
             preds[idx[k]] = p
@@ -77,10 +86,23 @@ def main() -> None:
     p.add_argument("--seed", type=int, help="overrides the config's seed")
     p.add_argument("--overfit", type=int, metavar="N",
                    help="sanity check: train and validate on the same N real training lines, no augmentation")
+    p.add_argument("--zero-shot", action="store_true",
+                   help="no training: score the released pretrained weights on val and save them as best.pt")
     p.add_argument("--workers", type=int, default=6)
     args = p.parse_args()
 
     cfg = load_config(args.config)
+    tcfg = cfg["train"]
+    if "stages" not in tcfg:  # one fine-tuning stage (PARSeq configs)
+        tcfg["stages"] = [{"name": "finetune", "data": "mixed" if cfg["data"].get("synthetic_ratio") else "real",
+                           "epochs": tcfg["epochs"], "lr": tcfg["lr"], "warmup_steps": tcfg.get("warmup_steps"),
+                           "steps_per_epoch": tcfg.get("steps_per_epoch")}]
+    if args.zero_shot:
+        assert cfg["model"].get("pretrained"), "--zero-shot needs a model with pretrained weights"
+        cfg["model"]["zero_shot"] = True
+        cfg["name"] = f"{cfg['name']}_zeroshot"
+        cfg["out"] = f"{cfg['out']}_zeroshot"
+        tcfg["stages"] = []
     if args.seed is not None:
         cfg["seed"] = args.seed
         cfg["name"] = f"{cfg['name']}_s{args.seed}"
@@ -88,8 +110,8 @@ def main() -> None:
     if args.overfit:
         cfg["name"] = f"{cfg['name']}_overfit{args.overfit}"
         cfg["out"] = f"{cfg['out']}_overfit{args.overfit}"
-        cfg["train"]["stages"] = [{"name": "overfit", "data": "real", "epochs": 2000, "lr": 1e-3}]
-        cfg["train"]["early_stop_patience"] = 10 ** 6
+        tcfg["stages"] = [{"name": "overfit", "data": "real", "epochs": 2000, "lr": tcfg.get("overfit_lr", 1e-3)}]
+        tcfg["early_stop_patience"] = 10 ** 6
     set_seed(cfg["seed"])
     out = run_dir(cfg)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -102,12 +124,11 @@ def main() -> None:
         real_train = real_train[: args.overfit]
         real_val = real_train
     data = {"real": real_train}
-    if any(s["data"] == "synthetic" for s in cfg["train"]["stages"]):
+    if any(s["data"] in ("synthetic", "mixed") for s in tcfg["stages"]):
         data["synthetic"] = load_records(ROOT / cfg["data"]["synthetic"])
-    val_dl = loader(real_val, charset, cfg, False, min(args.workers, 2), cfg["seed"])
+    val_dl = loader({"val": real_val}, "val", charset, cfg, False, min(args.workers, 2), cfg["seed"])
 
-    model = build(cfg, len(charset)).to(device)
-    ctc = nn.CTCLoss(blank=0, zero_infinity=True)
+    model = build(cfg, charset, pretrained=True).to(device)
     log = open(out / "train.log", "a", encoding="utf-8")
 
     def say(msg: str) -> None:
@@ -118,15 +139,31 @@ def main() -> None:
     say(f"run {cfg['name']} -> {out}  ({n_params(model) / 1e6:.2f} M params, {device})")
     say(f"data: real train {len(real_train)} lines, val {len(real_val)}"
         + (f", synthetic {len(data['synthetic'])}" if "synthetic" in data else ""))
+    lens = {k: max(len(r["text"]) for r in v) for k, v in [("real train", real_train), ("val", real_val)]
+            + ([("synthetic", data["synthetic"])] if "synthetic" in data else [])}
+    say("longest label: " + ", ".join(f"{k} {v}" for k, v in lens.items()))
+    cap = getattr(model, "max_label_length", None)
+    if cap and not args.zero_shot and max(lens.values()) > cap:
+        raise SystemExit(f"labels up to {max(lens.values())} characters but the model reads at most {cap}: "
+                         "raise model.max_label_length")
     metrics_file = open(out / "metrics.jsonl", "w", encoding="utf-8")
     best_cer = math.inf
-    tcfg = cfg["train"]
     t_start = time.time()
+    if args.zero_shot:
+        v = evaluate(model, val_dl, device)
+        row = {"stage": "zero_shot", "epoch": 0, "train_loss": None, "val_loss": v["loss"], "val_cer": v["cer"],
+               "val_line_exact": v["line_exact"], "lr": 0.0, "seconds": round(time.time() - t_start, 1)}
+        metrics_file.write(json.dumps(row) + "\n")
+        torch.save({"model": model.state_dict(), "config": cfg, "charset": charset.chars, "stage": "zero_shot",
+                    "epoch": 0, "val_cer": v["cer"]}, out / "best.pt")
+        say(f"[zero_shot] val {v['loss']:.4f}  CER {v['cer']:.4f}  exact {v['line_exact']:.3f} -> {out / 'best.pt'}")
+        return
     for stage in tcfg["stages"]:
-        dl = loader(data[stage["data"]], charset, cfg, True, args.workers, cfg["seed"], augment=not args.overfit)
+        dl = loader(data, stage["data"], charset, cfg, True, args.workers, cfg["seed"], augment=not args.overfit,
+                    steps=stage.get("steps_per_epoch"))
         opt = torch.optim.AdamW(model.parameters(), lr=stage["lr"], weight_decay=tcfg.get("weight_decay", 0))
         total = stage["epochs"] * len(dl)
-        warm = min(500, total // 10)
+        warm = stage.get("warmup_steps") or min(500, total // 10)
         sched = torch.optim.lr_scheduler.LambdaLR(
             opt, lambda s: (s + 1) / warm if s < warm else 0.5 * (1 + math.cos(math.pi * (s - warm) / max(1, total - warm))))
         stage_best, stage_state, bad = math.inf, None, 0
@@ -135,9 +172,8 @@ def main() -> None:
             t0, loss_sum, n = time.time(), 0.0, 0
             for x, widths, texts, _ in dl:
                 x = x.to(device, non_blocking=True)
-                with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
-                    logits = model(x)
-                loss = ctc_loss(model, logits, widths, texts, charset, ctc)
+                with amp(device):
+                    loss = model.loss(x, widths, texts)
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), tcfg.get("grad_clip", 5.0))
@@ -145,7 +181,7 @@ def main() -> None:
                 sched.step()
                 loss_sum += loss.item() * len(texts)
                 n += len(texts)
-            v = evaluate(model, val_dl, charset, ctc, device)
+            v = evaluate(model, val_dl, device)
             row = {"stage": stage["name"], "epoch": epoch, "train_loss": loss_sum / n, "val_loss": v["loss"],
                    "val_cer": v["cer"], "val_line_exact": v["line_exact"], "lr": sched.get_last_lr()[0],
                    "seconds": round(time.time() - t0, 1)}

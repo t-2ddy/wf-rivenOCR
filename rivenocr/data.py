@@ -1,7 +1,7 @@
 """Line-crop datasets for training: real lines (data/lines) and synthetic lines (data/synthetic).
 
-Every crop is resized to a fixed height keeping its aspect ratio; a batch is padded on the right
-to its widest crop. Augmentations (training only, from the config's ``augment`` block) imitate
+Every crop is resized to a fixed height keeping its aspect ratio (CRNN) or stretched to one fixed
+size (PARSeq, as it was pretrained); a batch is padded on the right to its widest crop. Augmentations (training only, from the config's ``augment`` block) imitate
 what changes between captures: brightness (a card still fading in), resolution (scale down and
 back up), blur, JPEG compression and a pixel or two of misplacement.
 """
@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 import torch
 from PIL import Image
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, Sampler
 
 from rivenocr.charset import Charset
 
@@ -68,9 +68,9 @@ class Augment:
 
 class LineDataset(Dataset):
     def __init__(self, records: list[dict], charset: Charset, height: int = 32, max_width: int = 512,
-                 augment: dict | None = None, seed: int = 0):
+                 augment: dict | None = None, seed: int = 0, fixed_width: int | None = None):
         self.records, self.charset = records, charset
-        self.height, self.max_width = height, max_width
+        self.height, self.max_width, self.fixed_width = height, max_width, fixed_width
         self.augment_cfg, self.seed = augment, seed
         self._aug = None
 
@@ -79,7 +79,7 @@ class LineDataset(Dataset):
 
     def image(self, rgb: np.ndarray) -> torch.Tensor:
         h, w = rgb.shape[:2]
-        nw = min(self.max_width, max(8, round(w * self.height / h)))
+        nw = self.fixed_width or min(self.max_width, max(8, round(w * self.height / h)))
         rgb = cv2.resize(rgb, (nw, self.height), interpolation=cv2.INTER_AREA if h > self.height else cv2.INTER_LINEAR)
         return torch.from_numpy(rgb).permute(2, 0, 1).float().div_(127.5).sub_(1.0)
 
@@ -92,6 +92,35 @@ class LineDataset(Dataset):
                 self._aug = Augment(self.augment_cfg, random.Random(self.seed * 1000 + (info.id if info else 0)))
             rgb = self._aug(rgb)
         return self.image(rgb), r["text"], i
+
+
+class MixedBatches(Sampler):
+    """Batch indices into ConcatDataset([a, b]): every batch takes ``round(batch * ratio_b)`` items
+    from b and the rest from a, each drawn from its own reshuffled pass. ``steps`` batches per epoch."""
+
+    def __init__(self, n_a: int, n_b: int, batch: int, ratio_b: float, steps: int, seed: int = 0):
+        self.n_a, self.n_b, self.steps = n_a, n_b, steps
+        self.k_b = round(batch * ratio_b)
+        self.k_a = batch - self.k_b
+        self.gen = torch.Generator().manual_seed(seed)
+        self._a, self._b = iter(()), iter(())
+
+    def _take(self, which: str, k: int) -> list[int]:
+        out = []
+        while len(out) < k:
+            try:
+                out.append(next(getattr(self, which)))
+            except StopIteration:  # start a fresh shuffled pass
+                n = self.n_a if which == "_a" else self.n_b
+                setattr(self, which, iter(torch.randperm(n, generator=self.gen).tolist()))
+        return out
+
+    def __iter__(self):
+        for _ in range(self.steps):
+            yield self._take("_a", self.k_a) + [self.n_a + i for i in self._take("_b", self.k_b)]
+
+    def __len__(self) -> int:
+        return self.steps
 
 
 WIDTH_STEP = 32  # batches are padded to a multiple of this, so the GPU sees few distinct shapes

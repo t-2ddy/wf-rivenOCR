@@ -107,13 +107,14 @@ runs: only one program can read the game's log channel.
 
 **Goal:** the strong pretrained model.
 
-- [ ] Load pretrained PARSeq, map our charset, fine-tune on real + synthetic (50/50 batches)
-- [ ] Log the same curves and metrics as CRNN
+- [x] Load pretrained PARSeq, map our charset, fine-tune on real + synthetic (50/50 batches): own port of the authors' model (`rivenocr/parseq.py`, no lightning/hydra) loads the released `parseq-bb5792a6.pt` key for key; head/embedding rows copied for 73 of our 74 symbols (space is new); input 32×256 (position embedding resampled from 32×128), up to 32 characters
+- [x] Log the same curves and metrics as CRNN (`metrics.jsonl`, `figures/curves_parseq.png`); models share `loss` / `decode`, so `train.py` and `eval.py --model` handle both
+- [x] Sanity check: memorised 50 lines at epoch 199 (`--overfit 50`, lr 1e-4)
 
 **Gate**
 
-- [ ] Fine-tuned PARSeq beats zero-shot PARSeq on val CER
-- [ ] Checkpoints and curves saved under `runs/parseq/`
+- [x] Fine-tuned PARSeq beats zero-shot PARSeq on val CER: 0.19% vs 9.31% (raw output)
+- [x] Checkpoints and curves saved under `runs/parseq/` (zero-shot reference: `runs/parseq_zeroshot/`)
 
 **Fallback:** if PARSeq won't install or train by Monday noon, substitute TrOCR-small from Hugging Face; if that also fails, the project stands on CRNN vs. classical.
 
@@ -181,3 +182,4 @@ First absorb any slip from Stages 0–6. Only then, in this order:
 | 30 Nov | 1–2 | Regression set reviewed (70/70 match Lotus's truth) and evaluated with `scripts/baselines.sh regression`. Card scores there count screenshots (70), not distinct cards (44) |
 | 30 Nov | 1–2 | Decision: Windows OCR is reported as is (post-processor not adapted to its errors); the report explains why it trails Tesseract at line level while Lotus's full pipeline reads 77/78 test cards |
 | 30 Nov | 3 | Stage 3 done. Synthetic renderer, CRNN, train/eval/visualize. Val: CRNN (synth → real) CER 0.14%, card exact 97.6% raw, 98.8% with rules; real only 0.27% / 88.0%; synthetic only 0.94% / 78.3%. Fixed a post-processor bug: "snap" completed the first half of a wrapped stat name ("Fire Rate (x2 for" → "… Bows)"), hurting every engine's snap numbers; correct text is now unchanged at every level (`tests/test_postprocess.py`). All evals re-run. Test split not yet scored for the CRNN (Stage 5) |
+| 30 Nov | 4 | Stage 4 done (val only). PARSeq-S ported without lightning (masks checked against upstream in `tests/test_parseq.py`). Zero-shot (released weights, 32×128, no space symbol): CER 9.31% raw, line exact 7.5%, card 0%; post-processing lifts stat exact to 90% but titles stay 0% (no spaces), and "rules" mangles wrapped lines (wrap CER 42%). Fine-tuned (32×256, 50/50 real/synthetic, 250 steps × 64 per epoch, lr 1e-4, augmentation same as CRNN): best at epoch 2, early stop at 7, 3.1 min. Val CER 0.19% raw / 0.08% rules; card exact 98.8% raw and with rules (CRNN: 97.6% / 98.8%). Val CER flat at 0.19% (3 lines wrong) from epoch 2 on while val loss slowly rose: val is saturated, the test split has to separate CRNN and PARSeq. 10 ms/line vs CRNN 5 ms. Augment `scale` changed from [0.9, 1.1] (a no-op above 1) to the CRNN's [0.5, 1.0] |

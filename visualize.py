@@ -5,7 +5,8 @@
 Produces (so far):
     curves_<run>.png         training / validation loss and validation CER per epoch, with
                              stage boundaries (synthetic pretrain -> real fine-tune)
-    curves_compare.png       validation CER of every run on one plot (the data ablation)
+    curves_compare.png       validation CER of every run on one plot (the data ablation); runs with
+                             one row (zero-shot PARSeq) are drawn as dashed reference lines
     results_<split>.csv/.md  every evaluated setting on a split (runs/eval/*/metrics.json)
 
 Every number comes from a run folder; nothing is typed in by hand.
@@ -43,7 +44,7 @@ def plot_curves(name: str, rows: list[dict], out: Path) -> None:
     a.plot(x, [r["val_loss"] for r in rows], label="val loss")
     a.set_yscale("log")
     a.set_xlabel("epoch (all stages)")
-    a.set_ylabel("CTC loss")
+    a.set_ylabel("loss (CRNN: CTC, PARSeq: PLM CE)")
     b.plot(x, [100 * r["val_cer"] for r in rows], color="C2", label="val CER")
     b.set_xlabel("epoch (all stages)")
     b.set_ylabel("val CER (%)")
@@ -63,7 +64,10 @@ def plot_curves(name: str, rows: list[dict], out: Path) -> None:
 def plot_compare(runs: dict[str, list[dict]], out: Path) -> None:
     fig, ax = plt.subplots(figsize=(6, 3.6), constrained_layout=True)
     for name, rows in runs.items():
-        ax.plot(range(1, len(rows) + 1), [100 * r["val_cer"] for r in rows], label=name)
+        if len(rows) == 1:  # no training (zero-shot): a reference level
+            ax.axhline(100 * rows[0]["val_cer"], ls="--", lw=1, color="grey", label=name)
+        else:
+            ax.plot(range(1, len(rows) + 1), [100 * r["val_cer"] for r in rows], label=name)
     ax.set_xlabel("epoch (all stages)")
     ax.set_ylabel("val CER (%)")
     ax.set_yscale("log")
@@ -106,7 +110,8 @@ def main() -> None:
 
     runs = training_runs(args.runs)
     for name, rows in runs.items():
-        plot_curves(name, rows, args.out)
+        if len(rows) > 1:
+            plot_curves(name, rows, args.out)
     if runs:
         plot_compare(runs, args.out)
     results_tables(args.runs, args.out)
