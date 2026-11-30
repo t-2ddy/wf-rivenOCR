@@ -64,10 +64,13 @@ to get it. In short:
 ## Reproducing the results
 
 ```powershell
-python train.py --config configs/crnn.yaml
+python train.py --config configs/crnn.yaml --overfit 50   # sanity check: memorises 50 lines
+python train.py --config configs/crnn.yaml          # synthetic pretrain -> real fine-tune (~10 min)
+python train.py --config configs/crnn_real.yaml     # ablation: real lines only
+python train.py --config configs/crnn_synth.yaml    # ablation: synthetic lines only
 python train.py --config configs/parseq.yaml
-python eval.py --model runs/crnn/best.pt --split test
-python eval.py --model runs/parseq/best.pt --split test
+python eval.py --model runs/crnn/best.pt --split test --postprocess all
+python eval.py --model runs/parseq/best.pt --split test --postprocess all
 python eval.py --baseline tesseract --split test --prep raw
 python eval.py --baseline windows --split test --prep lotus
 python eval.py --baseline tesseract --split regression --prep raw
@@ -82,6 +85,7 @@ failure-case grids used in the report.
 ## Layout
 
 ```
+assets/fonts/   Roboto (SIL OFL), the game's UI font, for synthetic lines
 configs/        training configs (one per model / experiment)
 data/           dataset (not in git), see data/README.md
 rivenocr/       shared library code: data loading, models, metrics, post-processing

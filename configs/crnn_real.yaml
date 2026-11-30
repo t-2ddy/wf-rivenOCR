@@ -1,0 +1,26 @@
+# Ablation: CRNN on real lines only (no synthetic pretraining)
+name: crnn_real
+seed: 0
+model:
+  kind: crnn
+  img_height: 32
+  max_width: 512
+  hidden: 256
+data:
+  real: data/lines
+  synthetic: data/synthetic
+  charset: rivenocr/charset.txt
+train:
+  stages:
+    - {name: real_only, data: real, epochs: 120, lr: 1.0e-3}
+  batch_size: 128
+  weight_decay: 1.0e-4
+  grad_clip: 5.0
+  early_stop_patience: 8   # epochs without a val CER gain, per stage
+augment:
+  brightness: [0.4, 1.0]
+  blur_sigma: [0.0, 1.0]
+  scale: [0.5, 1.0]        # resolution: down to half and back up
+  shift: 2                 # px
+  jpeg_quality: [60, 100]
+out: runs/crnn_real

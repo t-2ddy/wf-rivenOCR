@@ -88,16 +88,16 @@ runs: only one program can read the game's log channel.
 
 **Goal:** a from-scratch model with training curves.
 
-- [ ] `tools/render_synthetic.py`: 50k lines from stat names, value ranges, riven name parts, game font size/colour, real card backgrounds, even sampling across stat names
-- [ ] CRNN (CNN + BiLSTM + CTC) in `rivenocr/`, written by us
-- [ ] Train: synthetic pretrain → real fine-tune; log train/val loss and val CER per epoch
-- [ ] Synthetic-only vs. real-only vs. both (first ablation)
+- [x] `tools/render_synthetic.py`: 50,742 lines from 9,615 whole rendered cards (Roboto at measured sizes, measured text colour, train-card backgrounds with text painted out, element icons cut from train lines, bottom-anchored layout and game-style wrapping); stat names drawn evenly (the 9 unseen-in-train stats get ~510–600 lines each)
+- [x] CRNN (VGG CNN + 2-layer BiLSTM + CTC, 8.2 M params) in `rivenocr/models.py`, written by us
+- [x] Train: synthetic pretrain → real fine-tune; `runs/<name>/metrics.jsonl` per epoch; `visualize.py` draws the curves
+- [x] Synthetic-only vs. real-only vs. both: val CER (raw output) 0.94% / 0.27% / **0.14%**; card exact 78.3% / 88.0% / **97.6%** (one seed each)
 
 **Gate**
 
-- [ ] Training curves saved; no divergence; val CER stops improving before the last epoch (early stopping fired)
-- [ ] CRNN beats raw Tesseract on val CER
-- [ ] A sanity check: model overfits 50 lines to ~0 CER (proves the pipeline is wired right)
+- [x] Training curves saved (`figures/curves_*.png`); no divergence; early stopping fired in every stage
+- [x] CRNN beats raw Tesseract on val CER: 0.14% vs 2.94% raw (Tesseract with all post-processing: 0.26%)
+- [x] Sanity check: memorised 50 lines to 0 CER at epoch 232 (`--overfit 50`)
 
 **Fallback:** if synthetic lines don't help, report that as a finding and train on real lines with heavy augmentation.
 
@@ -180,3 +180,4 @@ First absorb any slip from Stages 0–6. Only then, in this order:
 | 30 Nov | 1–2 | Loose ends. Lotus preprocessing ported (pixel-identical). Baseline grid on test (`scripts/baselines.sh test`): best Tesseract = raw crop + rules (CER 0.09%, stat 98.6%, card 93.6%); Lotus's 4 copies + vote don't help Tesseract (card 83.3%; vote ≈ copy 0). Windows OCR line-level: best card 64.1% (simple + rules); its errors (icons read as letters, `%` → `0/0`, split numbers) aren't handled by our post-processor, which was written around Tesseract's errors. Lotus's full Windows OCR pipeline: test 77/78 cards (scored by Lotus: roll-range fixes, unread numbers pass). Regression screenshots imported, awaiting review |
 | 30 Nov | 1–2 | Regression set reviewed (70/70 match Lotus's truth) and evaluated with `scripts/baselines.sh regression`. Card scores there count screenshots (70), not distinct cards (44) |
 | 30 Nov | 1–2 | Decision: Windows OCR is reported as is (post-processor not adapted to its errors); the report explains why it trails Tesseract at line level while Lotus's full pipeline reads 77/78 test cards |
+| 30 Nov | 3 | Stage 3 done. Synthetic renderer, CRNN, train/eval/visualize. Val: CRNN (synth → real) CER 0.14%, card exact 97.6% raw, 98.8% with rules; real only 0.27% / 88.0%; synthetic only 0.94% / 78.3%. Fixed a post-processor bug: "snap" completed the first half of a wrapped stat name ("Fire Rate (x2 for" → "… Bows)"), hurting every engine's snap numbers; correct text is now unchanged at every level (`tests/test_postprocess.py`). All evals re-run. Test split not yet scored for the CRNN (Stage 5) |

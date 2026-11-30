@@ -7,7 +7,7 @@
     python eval.py --baseline tesseract --split regression            # Lotus's 70 screenshots
     python eval.py --baseline tesseract --split test --brightness 0.55
     python eval.py --baseline windows --split test --prep lotus       # Windows OCR, as Lotus runs it
-    python eval.py --model runs/crnn/best.pt --split test
+    python eval.py --model runs/crnn/best.pt --split test --postprocess all
 
 Every model reads the same ground-truth line crops (data/lines/), so the comparison is about
 recognition, not detection. Predictions are regrouped per card for the card-level scores.
@@ -67,6 +67,36 @@ def card_source(line: dict) -> tuple[str, list[int]]:
     return path, box
 
 
+def model_reads(ckpt_path: str, lines: list[dict], brightness: float, batch: int = 256) -> list[str]:
+    """A train.py checkpoint's greedy reads of the line crops (GPU if there is one)."""
+    import torch
+
+    from rivenocr.charset import Charset
+    from rivenocr.data import LineDataset, collate
+    from rivenocr.models import build
+
+    ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    cfg, charset = ck["config"], Charset(ck["charset"])
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = build(cfg, len(charset)).to(device).eval()
+    model.load_state_dict(ck["model"])
+    m = cfg["model"]
+    ds = LineDataset([], charset, m.get("img_height", 32), m.get("max_width", 512))
+    out = []
+    with torch.no_grad():
+        for i in range(0, len(lines), batch):
+            items = []
+            for k, l in enumerate(lines[i:i + batch]):
+                rgb = dim(np.array(Image.open(DATA / l["path"]).convert("RGB")), brightness)
+                items.append((ds.image(rgb), l["text"], k))
+            x, widths, _, _ = collate(items)
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
+                logits = model(x.to(device))
+            lens = model.out_lengths(widths)
+            out += [charset.decode_ctc(ids[: lens[k]]) for k, ids in enumerate(logits.argmax(2).cpu())]
+    return out
+
+
 def run_name(args) -> str:
     src = args.baseline or Path(args.model).parent.name
     parts = [src, args.split]
@@ -97,8 +127,6 @@ def main() -> int:
 
     if args.no_preprocess:
         args.prep = "raw"
-    if args.model:
-        raise NotImplementedError("model evaluation arrives with train.py (stage 3)")
 
     lines = [json.loads(l) for l in (DATA / "lines" / "lines.jsonl").read_text(encoding="utf-8").splitlines()]
     lines = [l for l in lines if l["split"] == args.split]
@@ -107,7 +135,9 @@ def main() -> int:
         return 1
 
     t0 = time.time()
-    if args.prep.startswith("lotus"):
+    if args.model:
+        raw = model_reads(args.model, lines, args.brightness)
+    elif args.prep.startswith("lotus"):
         cards = collections.defaultdict(list)
         for l in lines:
             cards[card_source(l)[0]].append(l)
@@ -146,7 +176,7 @@ def write_run(args, lines: list[dict], by_card: dict, secs: float) -> None:
             l["pred"] = p
 
     m = score(lines)
-    m.update({"name": run_name(args), "split": args.split, "baseline": args.baseline,
+    m.update({"name": run_name(args), "split": args.split, "baseline": args.baseline, "model": args.model,
               "preprocess": args.prep, "postprocess": args.postprocess,
               "brightness": args.brightness, "seconds": round(secs, 1),
               "ms_per_line": round(1000 * secs / len(lines), 1)})

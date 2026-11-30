@@ -95,6 +95,14 @@ def clean_line(text: str) -> str:
     value, rest = sv
     hit = match_stat(rest)
     name = hit[0] if hit else re.sub(r"^[^A-Za-z(]+", "", rest)
+    if hit:
+        # a name that wraps onto the next line ("Fire Rate (x2 for" / "Bows)"): keep only the
+        # words this line holds, spelled as in the known name
+        words, k = hit[0].split(), len(rest.split())
+        if k < len(words):
+            head = " ".join(words[:k])
+            if fuzz.ratio(rest.lower(), head.lower()) > fuzz.ratio(rest.lower(), hit[0].lower()):
+                name = head
     if stat_unit(name) == "x":
         # faction damage is always printed as a multiplier ("x0.59"); a "-" or "+" here is
         # the curse arrow or a misread "x"

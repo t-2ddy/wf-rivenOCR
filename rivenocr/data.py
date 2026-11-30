@@ -1,0 +1,107 @@
+"""Line-crop datasets for training: real lines (data/lines) and synthetic lines (data/synthetic).
+
+Every crop is resized to a fixed height keeping its aspect ratio; a batch is padded on the right
+to its widest crop. Augmentations (training only, from the config's ``augment`` block) imitate
+what changes between captures: brightness (a card still fading in), resolution (scale down and
+back up), blur, JPEG compression and a pixel or two of misplacement.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import random
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+from PIL import Image
+from torch.utils.data import Dataset
+
+from rivenocr.charset import Charset
+
+
+def load_records(root: str | Path, split: str | None = None) -> list[dict]:
+    """lines.jsonl rows of a real split (data/lines) or of the synthetic set (split=None)."""
+    root = Path(root)
+    rows = [json.loads(l) for l in (root / "lines.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    if split is not None:
+        rows = [r for r in rows if r["split"] == split]
+    base = root.parent if split is not None else root  # real paths are relative to data/
+    for r in rows:
+        r["file"] = str(base / r["path"])
+    return rows
+
+
+class Augment:
+    def __init__(self, cfg: dict | None, rng: random.Random):
+        self.cfg = cfg or {}
+        self.rng = rng
+
+    def __call__(self, rgb: np.ndarray) -> np.ndarray:
+        c, rng = self.cfg, self.rng
+        if "scale" in c:  # resolution: down and back up
+            s = rng.uniform(*c["scale"])
+            if s < 1:
+                h, w = rgb.shape[:2]
+                small = cv2.resize(rgb, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)
+                rgb = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+        if "shift" in c:  # box misplaced by a pixel or two
+            m = c["shift"]
+            dx, dy = rng.randint(-m, m), rng.randint(-m, m)
+            rgb = np.roll(rgb, (dy, dx), axis=(0, 1))
+        if "blur_sigma" in c:
+            sigma = rng.uniform(*c["blur_sigma"])
+            if sigma > 0.2:
+                rgb = cv2.GaussianBlur(rgb, (0, 0), sigma)
+        if "brightness" in c:
+            rgb = np.clip(rgb.astype(np.float32) * rng.uniform(*c["brightness"]), 0, 255).astype(np.uint8)
+        if "jpeg_quality" in c:
+            q = rng.randint(*c["jpeg_quality"])
+            if q < 100:
+                buf = io.BytesIO()
+                Image.fromarray(rgb).save(buf, format="JPEG", quality=q)
+                rgb = np.array(Image.open(buf).convert("RGB"))
+        return rgb
+
+
+class LineDataset(Dataset):
+    def __init__(self, records: list[dict], charset: Charset, height: int = 32, max_width: int = 512,
+                 augment: dict | None = None, seed: int = 0):
+        self.records, self.charset = records, charset
+        self.height, self.max_width = height, max_width
+        self.augment_cfg, self.seed = augment, seed
+        self._aug = None
+
+    def __len__(self) -> int:
+        return len(self.records)
+
+    def image(self, rgb: np.ndarray) -> torch.Tensor:
+        h, w = rgb.shape[:2]
+        nw = min(self.max_width, max(8, round(w * self.height / h)))
+        rgb = cv2.resize(rgb, (nw, self.height), interpolation=cv2.INTER_AREA if h > self.height else cv2.INTER_LINEAR)
+        return torch.from_numpy(rgb).permute(2, 0, 1).float().div_(127.5).sub_(1.0)
+
+    def __getitem__(self, i: int):
+        r = self.records[i]
+        rgb = np.array(Image.open(r["file"]).convert("RGB"))
+        if self.augment_cfg:
+            if self._aug is None:  # one generator per worker process
+                info = torch.utils.data.get_worker_info()
+                self._aug = Augment(self.augment_cfg, random.Random(self.seed * 1000 + (info.id if info else 0)))
+            rgb = self._aug(rgb)
+        return self.image(rgb), r["text"], i
+
+
+WIDTH_STEP = 32  # batches are padded to a multiple of this, so the GPU sees few distinct shapes
+
+
+def collate(batch):
+    imgs, texts, idx = zip(*batch)
+    width = -(-max(im.shape[2] for im in imgs) // WIDTH_STEP) * WIDTH_STEP
+    out = torch.full((len(imgs), 3, imgs[0].shape[1], width), -1.0)  # pad with black
+    for k, im in enumerate(imgs):
+        out[k, :, :, :im.shape[2]] = im
+    widths = torch.tensor([im.shape[2] for im in imgs])
+    return out, widths, list(texts), list(idx)
