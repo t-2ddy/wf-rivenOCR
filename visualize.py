@@ -16,6 +16,7 @@ Figures
     cards_correct_<split>.png     which system reads which card right (whole card), all cards
     card_examples_<split>.png     the cards the systems disagree on most, with every wrong line
     failures_<split>.png          failure cases with their cause (report/failure_causes.yaml)
+    failure_cards.png             the same cases as cards: the real card beside the card as the system read it
 
 Tables
     table_main_<split>            every system at its val-chosen setting
@@ -765,6 +766,106 @@ def failures(ev: Evals, out: Path, split: str, lines: dict, causes_file: Path) -
     plt.close(fig)
 
 
+CARD_FONT = Path("assets/fonts/Roboto[wdth,wght].ttf")
+CARD_PX = {"title": 29.5, "stat": 24.0, "wrap": 24.0}  # game text sizes on the 384 px text box (render_synthetic)
+MISREAD_RGB = (255, 96, 80)
+
+
+def remade_card(rec_by_line: dict, rows: list[dict]) -> tuple[np.ndarray, np.ndarray] | None:
+    """The card's text box as it is, and the same box with every misread line painted out and
+    the system's read drawn in its place (same font and size as the game, in red, boxed)."""
+    import cv2
+    from PIL import ImageDraw, ImageFont
+
+    recs = [rec_by_line.get(r["line_id"]) for r in rows]
+    if not recs or any(r is None for r in recs):
+        return None
+    path = DATA / recs[0]["card"]
+    if not path.exists():
+        return None
+    tx, ty, tw, th = recs[0]["text_box"]
+    real = np.array(Image.open(path).convert("RGB"))[ty:ty + th, tx:tx + tw]
+    mask = np.zeros(real.shape[:2], np.uint8)
+    grey = real.max(axis=2).astype(int)
+    bright = grey > np.median(grey) + 25
+    wrong = [(r, rec) for r, rec in zip(rows, recs) if r["pred"] != r["text"]]
+    for _, rec in wrong:
+        bx, by, bw, bh = rec["box"]
+        y0, y1, x0, x1 = max(by - ty - 4, 0), by - ty + bh + 4, max(bx - tx - 6, 0), bx - tx + bw + 6
+        mask[y0:y1, x0:x1] = bright[y0:y1, x0:x1]
+    mask = cv2.dilate(mask, np.ones((5, 5), np.uint8))
+    for r, rec in zip(rows, recs):  # never touch a line that was read right
+        if r["pred"] == r["text"]:
+            bx, by, bw, bh = rec["box"]
+            mask[max(by - ty - 1, 0):by - ty + bh + 1, max(bx - tx - 1, 0):bx - tx + bw + 1] = 0
+    img = Image.fromarray(cv2.inpaint(real, mask, 5, cv2.INPAINT_TELEA))
+    draw = ImageDraw.Draw(img)
+    for r, rec in wrong:
+        bx, by, bw, bh = rec["box"]
+        bx, by = bx - tx, by - ty
+        font = ImageFont.truetype(str(CARD_FONT), CARD_PX.get(rec["kind"], 24.0))
+        top = font.getbbox(r["text"], anchor="ls")[1]  # line box top = the true text's ink top
+        base = by - top
+        w = font.getlength(r["pred"]) if r["pred"] else 0
+        if r["pred"]:
+            draw.text((bx + bw / 2 - w / 2, base), r["pred"], font=font, fill=MISREAD_RGB, anchor="ls")
+        x0, x1 = min(bx, bx + bw / 2 - w / 2), max(bx + bw, bx + bw / 2 + w / 2)
+        draw.rectangle([x0 - 3, by - 3, x1 + 2, by + bh + 2], outline=MISREAD_RGB, width=1)
+    # crop to the text lines (the art above them says nothing about the read)
+    ys = [rec["box"][1] - ty for rec in recs] + [rec["box"][1] - ty + rec["box"][3] for rec in recs]
+    y0, y1 = max(min(ys) - 10, 0), min(max(ys) + 10, th)
+    return real[y0:y1], np.array(img)[y0:y1]
+
+
+def failure_cards(ev: Evals, out: Path, lines: dict, causes_file: Path) -> None:
+    """figures/failure_cards.png: every case in report/failure_causes.yaml as the card it was
+    and the card the system read, misread lines redrawn in red."""
+    import yaml
+
+    if not causes_file.exists() or not lines:
+        return
+    cases = [c for c in (yaml.safe_load(causes_file.read_text(encoding="utf-8")) or []) if c.get("system")]
+    preds = {s: chosen_predictions(ev, s) for s in {c.get("split", "test") for c in cases}}
+    panels = []
+    for c in cases:
+        p = preds[c.get("split", "test")].get(c["system"])
+        if not p:
+            continue
+        cid = lines[c["line_id"]]["capture_id"] if c["line_id"] in lines else None
+        rows = sorted((r for r in p if r["capture_id"] == cid), key=lambda r: r["n"])
+        pair = remade_card(lines, rows)
+        if pair:
+            panels.append((c, rows, pair))
+    if not panels:
+        return
+    cols = 2
+    n_rows = (len(panels) + cols - 1) // cols
+    fig = plt.figure(figsize=(7.2, 1.6 * n_rows), constrained_layout=True)
+    subs = np.atleast_1d(fig.subfigures(n_rows, cols, wspace=0.04, hspace=0.04)).ravel()
+    for sf, (c, rows, (real, read)) in zip(subs, panels):
+        axs = sf.subplot_mosaic([["real", "read"], ["note", "note"]], height_ratios=[1, 0.5],
+                                gridspec_kw={"wspace": 0.03, "hspace": 0.02})
+        ax_real, ax_read = axs["real"], axs["read"]
+        for ax, im, t in ((ax_real, real, "card"), (ax_read, read, f"read by {LABEL[c['system']]}")):
+            ax.imshow(im, interpolation="lanczos")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            for sp in ax.spines.values():
+                sp.set_visible(False)
+            ax.set_title(t, fontsize=6.5, loc="left", pad=2)
+        split = c.get("split", "test")
+        sf.suptitle(f"{c.get('label', '')} {split} card {rows[0]['capture_id']}".strip(), fontsize=7,
+                    x=0.01, ha="left", fontweight="bold")
+        diff = [f"“{r['text']}” → “{r['pred']}”" for r in rows if r["pred"] != r["text"]]
+        note = "\n".join(diff) + "\n" + " ".join(str(c.get("short", "")).split())
+        axs["note"].text(0, 1, note, va="top", ha="left", fontsize=6.2, transform=axs["note"].transAxes)
+        axs["note"].set_axis_off()
+    for sf in subs[len(panels):]:
+        sf.set_visible(False)
+    fig.savefig(out / "failure_cards.png")
+    plt.close(fig)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--runs", type=Path, default=Path("runs"))
@@ -795,6 +896,7 @@ def main() -> None:
     for split in ("test", "regression"):
         cards_grid(ev, args.runs, args.out, split, lines)
         failures(ev, args.out, split, lines, args.causes)
+    failure_cards(ev, args.out, lines, args.causes)
     chosen = ", ".join(f"{s}: {'/'.join(ev.choice(s))}" for s in MAIN if ev.choice(s))
     print(f"{len(runs)} training runs, {len(ev.ms)} evaluations -> {args.out}\nval choices: {chosen}")
 

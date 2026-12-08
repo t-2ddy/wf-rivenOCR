@@ -2,8 +2,12 @@
 # looking at the line crop, every system's raw read (predictions.jsonl, raw_pred) and the post-processor
 # code. line_ids come from figures/failures_<split>.md. Chosen to cover each system's typical error,
 # not to flatter any of them.
+# system: whose read figures/failure_cards_<split>.png redraws on the card; short: its one-line caption.
 - split: test
   label: "(a)"
+  system: crnn
+  short: >-
+    Line box clips the descenders: j without its tail reads as i
   line_id: 2026-11-20_001115_508_0
   cause: >-
     The line box clips the descenders of j and g, and a j without its tail is an i (the synthetic-only
@@ -11,6 +15,9 @@
     come from Tesseract's draft boxes, which hug the x-height.
 - split: test
   label: "(b)"
+  system: crnn
+  short: >-
+    Unit s seen on 5 training cards; dropped, and not completed by the rules
   line_id: 2026-11-19_234539_148_3
   cause: >-
     The unit 's' only occurs on Combo Duration (5 training cards). The synthetic-only CRNN, which sees
@@ -18,12 +25,18 @@
     post-processor completes a missing '%' but not an 's', so the error survives.
 - split: test
   label: "(c)"
+  system: crnn_real
+  short: >-
+    Decimal point a few pixels wide; dropped without synthetic pretraining
   line_id: 2026-11-19_230310_408_3
   cause: >-
     The decimal point is a dot a few pixels wide; the CRNN trained on 1,260 real lines alone drops it
     (and the last digit of 'x1.48', 'x1.41' on another card). With synthetic pretraining it reads both.
 - split: test
   label: "(d)"
+  system: tesseract
+  short: >-
+    Minus read as 7; rules restore the sign but check no value range
   line_id: 2026-11-19_234658_658_5
   cause: >-
     Tesseract reads the minus sign as '7' (raw read ', 739.5%'; 8 of the 51 negative test lines on this
@@ -31,6 +44,9 @@
     passes; Lotus's roll-range check would reject it. Windows OCR skips the word 'Reload'.
 - split: test
   label: "(e)"
+  system: windows
+  short: >-
+    Small x read as a digit and a bracket; line left unparsed
   line_id: 2026-11-19_231146_208_5
   cause: >-
     Windows OCR reads the small 'x' of a multiplier as a digit and '(' or '<' (6 of 16 multiplier lines in test). The post-processor,
@@ -38,12 +54,18 @@
     stat and leaves it unparsed.
 - split: test
   label: "(f)"
+  system: windows
+  short: >-
+    % read as 0/0, icon as *, stray 1 before the sign
   line_id: 2026-11-19_235414_082_2
   cause: >-
     Windows OCR reads '%' as '0/0', the element icon as '*' and a stray '1' before the sign. A value glued
     to a digit isn't taken for a stat value (that rule keeps 'Ax-52' in titles intact), so nothing is fixed.
 - split: test
   label: "(g)"
+  system: windows
+  short: >-
+    Next line misread; wrap fixer joined them and rewrote this correct line
   line_id: 2026-11-19_235502_750_1
   cause: >-
     Windows OCR read this line right ('+12.9% *Cold') but the next one, 'x1.06 Damage to Infested', as
@@ -51,6 +73,9 @@
     Infested' to 'Damage to Infested' and rewrote this line: one OCR error spreads to a correct line.
 - split: regression
   label: "(h)"
+  system: parseq
+  short: >-
+    “for” dropped; wrap fixer splits by word count and moves it down a line
   line_id: aleca-image-2026_10_09_04_00_20_1
   cause: >-
     PARSeq reads '(x2 for' as '(x2or'. The wrap fixer splits the joined name 'Fire Rate (x2 for Bows)'
