@@ -107,6 +107,24 @@ Every run writes its config, seed, metrics per epoch and checkpoints to `runs/<n
 `runs/eval/<name>/metrics.json` records the eval command, the checkpoint (whose run folder holds
 the config and seed) and the degradation settings.
 
+## Trying it in game
+
+`tools/live_read.py` reads riven cards live with the trained models. It is a demo, not an
+evaluation, and writes nothing to `runs/`. Quit Lotus/AlecaFrame/DebugView, start the game, then:
+
+```powershell
+python tools/live_read.py                                         # fine-tuned PARSeq + Tesseract
+python tools/live_read.py --model runs/parseq/best.pt --model runs/crnn/best.pt
+python tools/live_read.py --save data/live                        # also keep each card
+python tools/live_read.py --cards data/regression                 # offline, against the labels
+```
+
+Open riven links in chat. Each card is read once it has faded in, using the same trigger as
+`capture_cards.py`. Tesseract finds the line boxes, as in the drafts, and every reader reads
+the crops with the rules post-processor. Lines where the readers disagree are marked `!`.
+Unlike `eval.py`, which scores ground-truth line crops, a line the box finder misses or adds
+counts here.
+
 ## Layout
 
 ```
@@ -114,7 +132,8 @@ assets/fonts/   Roboto (SIL OFL), the game's UI font, for synthetic lines
 configs/        training configs (one per model / experiment)
 data/           dataset (not in git), see data/README.md
 rivenocr/       shared library code: data loading, models, metrics, post-processing
-tools/          dataset tools: capture, drafts, label review, regression import, splits, synthetic rendering
+tools/          dataset tools: capture, drafts, label review, regression import, splits, synthetic rendering;
+                live_read.py reads cards in game with the trained models
 tests/          checks (Lotus preprocessing port, CTC, PARSeq masks, post-processor, degradations, subsampling)
 scripts/        setup check and the experiment scripts (baselines, models, datasize, seeds, sensitivity)
 train.py        training entry point
